@@ -17,6 +17,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
+- **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile
 - **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary
@@ -111,7 +112,7 @@ ci-snitch analyze your-org/your-repo --since 14d -q --fail-on "regression,failur
 
 Exit codes: `0` clean, `1` operational error, `2` a `--fail-on` condition matched.
 
-`failure-rate>N` is checked against every workflow that ran, including the ones the report leaves out (a rate under 5%, fewer than five runs). JSON lists them all under `reliability`.
+`regression` looks at jobs; step regressions are reported but do not trip it. `failure-rate>N` is checked against every workflow that ran, including the ones the report leaves out (a rate under 5%, fewer than five runs). JSON lists them all under `reliability`.
 
 A scan that could not fetch every run (a rate limit, failed batches) still reports, but every format leads with a partial-data notice naming the affected workflows, and JSON lists them under `meta.incomplete`. Add `partial-data` to `--fail-on` to exit 2 instead of trusting such a report.
 
