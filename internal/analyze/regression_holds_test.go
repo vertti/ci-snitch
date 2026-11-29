@@ -76,3 +76,7 @@ func TestChangePoints_SlowdownWithLittleOfItLeftIsNotARegression(t *testing.T) {
 func TestChangePoints_SlowdownUndoneInTwoStepsIsNotARegression(t *testing.T) {
 	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{15, 180}, plateau{15, 120}, plateau{30, 62}))
 }
+
+func TestChangePoints_SlowdownOutOfAShortDipThatEndsAboveThePriorLevelIsARegression(t *testing.T) {
+	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{40, 60}, plateau{10, 20}, plateau{20, 80}))
+}
