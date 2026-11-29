@@ -34,7 +34,7 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 
 - In "CI", stage "deploy-stage" waits for the previous stage — running them in parallel could save up to ~8m per run (verify job dependencies first)
 - "CI" is a high-cost workflow (50 mins/day) -- check for flaky tests, cache misses, or resource contention
-- "build" has 5 outliers, 32m over the median in total (worst 15m) -- step "docker build" is 3.8x volatile and likely the cause
+- "CI / build" has 5 outliers, 32m over the median in total (worst 15m) -- step "docker build" is 3.8x volatile and likely the cause
 - "CI" has 15% failure rate
 
 ## Glossary
