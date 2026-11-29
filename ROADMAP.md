@@ -360,7 +360,7 @@ Each finding was checked against the raw API, job logs or the cache. Filling the
 
 ### R11. Wording batch [XS–S]
 - ✅ `[FLAKY]` on a pull-request workflow whose top failing steps were lint and compile: every workflow whose failures were spread over several steps got the label. A workflow is now flaky only when its re-runs that passed outnumber the runs that stayed failed; failures spread over steps are `mixed` (`[FAILING]` in the briefing), the table's triage row reads "Failing:", and the retry count says how many retried runs then passed (`passed_on_retry` in JSON). The default-branch half was dropped: where a failure happened is not evidence that it was flaky.
-- "Undersized runner" for a 22-minute job that waits on a cloud API. The heuristic sees duration only; phrase it as a question.
+- ✅ "Undersized runner" for a 22-minute job that waits on a cloud API. The heuristic sees duration only, so the suggestion now asks ("is it CPU-bound? A larger runner shortens it only if so") and the briefing tags it `[undersized?]`. The JSON `issue` value is unchanged.
 - More than twenty "has N outliers" bullets for sub-minute jobs. Rank by excess seconds × frequency and cut the tail.
 
 ### R12. HTML time map [M]
