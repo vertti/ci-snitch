@@ -131,6 +131,8 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
         "change_idx": 20,
         "before_mean": "5m0s",
         "after_mean": "6m15s",
+        "prior_level": "0s",
+        "current_level": "0s",
         "pct_change": 25,
         "direction": "slowdown",
         "p_value": 0.03,

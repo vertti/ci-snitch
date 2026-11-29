@@ -38,7 +38,8 @@ func postProcess(findings []Finding) []Finding {
 //   - oscillating: job has 3+ notable change points that reverse direction at
 //     least twice (too volatile); a job that only keeps getting slower is not
 //   - regression: a (workflow, job)'s slowdowns that still hold, folded into one
-//   - reverted: slowdown that a later change point undid
+//   - reverted: slowdown that left no lasting effect: the job ends the window
+//     about where it was before it
 //   - speedup: improvements
 //   - minor: severity=info
 //
@@ -111,7 +112,7 @@ func categorizeChangePoints(findings []Finding) []Finding {
 			d.Category = CategoryMinor
 		case d.Direction == DirectionSpeedup:
 			d.Category = CategorySpeedup
-		case d.Persistence == PersistenceTransient:
+		case !stillSlower(&d):
 			d.Category = CategoryReverted
 		default:
 			d.Category = CategoryRegression
@@ -129,6 +130,18 @@ func categorizeChangePoints(findings []Finding) []Finding {
 	}
 
 	return result
+}
+
+// stillSlower reports whether the job ends the window notably above its level
+// over every run before the slowdown, with at least half of the slowdown left.
+// One that was undone, or that only returned the job from a short faster
+// spell, leaves it where it was.
+func stillSlower(d *ChangePointDetail) bool {
+	remains := time.Duration(d.CurrentLevel - d.PriorLevel).Seconds()
+	step := time.Duration(d.AfterMean - d.BeforeMean).Seconds()
+	return remains >= minAbsDeltaSeconds &&
+		remains/time.Duration(d.PriorLevel).Seconds()*100 >= meaningfulEffectPct &&
+		remains >= step/2
 }
 
 // foldRegressionChain turns a job's consecutive slowdowns into one regression.
@@ -157,6 +170,7 @@ func foldRegressionChain(result []Finding, chain []int) {
 		}
 		d.BeforeMean = first.BeforeMean
 		d.AfterMean = last.AfterMean
+		d.PriorLevel = first.PriorLevel
 		d.PctChange = 0
 		if first.BeforeMean != 0 {
 			d.PctChange = float64(last.AfterMean-first.BeforeMean) / float64(first.BeforeMean) * 100
