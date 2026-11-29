@@ -834,3 +834,20 @@ func TestCountRuns_PricesEachWorkflowsBatchesSeparately(t *testing.T) {
 	require.Equal(t, 30, uncached)
 	require.Equal(t, 30, points, "a batch costs at least one point, however small")
 }
+
+func TestRun_BranchCategoryWhoseRunsAllFailedToHydrateSaysSo(t *testing.T) {
+	pr := fakeRunDetail(3, "success")
+	pr.Run.Event = "pull_request"
+	f := fetcherFor(fakeRunDetail(1, "success"), fakeRunDetail(2, "success"), pr)
+	f.details = f.details[:2] // the pull_request run is listed but never hydrated
+	f.hydrateWarnings = []diag.Diagnostic{diag.New(diag.Warn, diag.KindRateLimit, "graphql",
+		"GitHub rate limit hit (API rate limit already exceeded); skipped hydration of 1 runs")}
+
+	svc := &Service{Client: f, Prog: output.NewProgress()}
+	_, err := svc.Run(context.Background(), &Options{
+		Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour),
+		BranchCategory: preprocess.CategoryPR,
+	})
+	require.ErrorContains(t, err, "none of the 1 listed runs could be fetched")
+	require.ErrorContains(t, err, "GitHub rate limit hit")
+}
