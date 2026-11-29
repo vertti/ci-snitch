@@ -198,18 +198,18 @@ func (j *oscillatingJob) trend() string {
 
 // oscillatingJobs folds oscillating change points into one entry per job.
 func oscillatingJobs(changepoints []analyze.Finding) []*oscillatingJob {
-	byName := make(map[string]*oscillatingJob)
+	bySeries := make(map[wfJobKey]*oscillatingJob)
 	var jobs []*oscillatingJob
 	for _, f := range changepoints {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok || d.Category != analyze.CategoryOscillating {
 			continue
 		}
-		name := jobLabel(d.WorkflowName, d.JobName)
-		j := byName[name]
+		key := wfJobKey{d.WorkflowName, d.JobName}
+		j := bySeries[key]
 		if j == nil {
-			j = &oscillatingJob{name: name, first: d.ChangeIdx, was: d.BeforeMean, now: d.CurrentLevel}
-			byName[name] = j
+			j = &oscillatingJob{name: jobLabel(d.WorkflowName, d.JobName), first: d.ChangeIdx, was: d.BeforeMean, now: d.CurrentLevel}
+			bySeries[key] = j
 			jobs = append(jobs, j)
 		}
 		j.shifts++
