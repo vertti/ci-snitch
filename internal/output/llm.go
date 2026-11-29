@@ -122,9 +122,12 @@ func llmWritePriorityFailures(w io.Writer, failures []analyze.Finding) (wrote bo
 			continue
 		}
 		wrote = true
-		tag := "FLAKY"
-		if d.FailureKind == analyze.FailureKindSystematic {
+		tag := "FAILING"
+		switch d.FailureKind {
+		case analyze.FailureKindSystematic:
 			tag = "SYSTEMATIC"
+		case analyze.FailureKindFlaky:
+			tag = "FLAKY"
 		}
 		trendNote := ""
 		switch d.Trend {
@@ -140,7 +143,7 @@ func llmWritePriorityFailures(w io.Writer, failures []analyze.Finding) (wrote bo
 			_, _ = fmt.Fprint(w, categoryBreakdown(&d))
 		}
 		if d.RetriedRuns > 0 {
-			_, _ = fmt.Fprintf(w, ", %d retried (+%d extra attempts)", d.RetriedRuns, d.ExtraAttempts)
+			_, _ = fmt.Fprintf(w, ", %d retried (%d then passed, +%d extra attempts)", d.RetriedRuns, d.PassedOnRetry, d.ExtraAttempts)
 		}
 		_, _ = fmt.Fprint(w, "\n")
 	}

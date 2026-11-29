@@ -88,7 +88,7 @@ func (p *palette) writeTriageHeader(w io.Writer, summaries, changepoints, failur
 	p.writeTriageTopCITime(w, summaries)
 	p.writeTriageVolatile(w, summaries)
 	p.writeTriageRegressions(w, changepoints)
-	p.writeTriageFlaky(w, failures)
+	p.writeTriageFailing(w, failures)
 	_, _ = fmt.Fprintln(w)
 }
 
@@ -157,11 +157,11 @@ func (p *palette) writeTriageRegressions(w io.Writer, changepoints []analyze.Fin
 	_, _ = fmt.Fprintln(w)
 }
 
-func (p *palette) writeTriageFlaky(w io.Writer, failures []analyze.Finding) {
+func (p *palette) writeTriageFailing(w io.Writer, failures []analyze.Finding) {
 	if len(failures) == 0 {
 		return
 	}
-	_, _ = fmt.Fprintf(w, "  %sFlaky:%s  ", p.dim, p.reset)
+	_, _ = fmt.Fprintf(w, "  %sFailing:%s  ", p.dim, p.reset)
 	count := min(3, len(failures))
 	for i := range count {
 		d, ok := failures[i].Detail.(analyze.FailureDetail)
@@ -466,7 +466,7 @@ func (p *palette) writeFailureTable(w io.Writer, findings []analyze.Finding) {
 			parts = append(parts, fmt.Sprintf("%s: %d", conclusion, d.ByConclusion[conclusion]))
 		}
 		if d.RetriedRuns > 0 {
-			parts = append(parts, fmt.Sprintf("retried: %d (+%d attempts)", d.RetriedRuns, d.ExtraAttempts))
+			parts = append(parts, fmt.Sprintf("retried: %d (%d then passed, +%d attempts)", d.RetriedRuns, d.PassedOnRetry, d.ExtraAttempts))
 		}
 
 		failsAt := ""

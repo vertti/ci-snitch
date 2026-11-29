@@ -26,7 +26,8 @@ const (
 // Failure kind classifications.
 const (
 	FailureKindSystematic = "systematic" // >90% of failures hit the same root-cause step
-	FailureKindFlaky      = "flaky"      // failures spread across multiple steps
+	FailureKindFlaky      = "flaky"      // re-runs that passed outnumber the runs that stayed failed
+	FailureKindMixed      = "mixed"      // failures spread across multiple steps
 	FailureKindUnknown    = "unknown"    // no failing-step data to judge from
 )
 
@@ -53,6 +54,7 @@ type FailureDetail struct {
 	ByCategory        map[string]int `json:"by_category,omitempty"`
 	FailingSteps      []FailingStep  `json:"failing_steps,omitempty"`
 	RetriedRuns       int            `json:"retried_runs"`
+	PassedOnRetry     int            `json:"passed_on_retry"`
 	ExtraAttempts     int            `json:"extra_attempts"`
 	RerunRate         float64        `json:"rerun_rate"`
 }
@@ -219,14 +221,16 @@ func buildFailureFinding(ac *AnalysisContext, wfID int64, s *workflowFailureStat
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.JobName, b.JobName), cmp.Compare(a.StepName, b.StepName))
 	})
 
-	// Without failing-step data there is no evidence for the flaky-vs-
-	// systematic call — say so instead of defaulting to "flaky".
+	rerun := ac.RerunStats[wfID]
 	kind := FailureKindUnknown
-	if len(failingSteps) > 0 && s.failures > 0 {
+	switch {
+	case rerun.PassedOnRetry > s.failures:
 		kind = FailureKindFlaky
-		if float64(failingSteps[0].Count)/float64(s.failures) >= 0.9 {
-			kind = FailureKindSystematic
-		}
+	case len(failingSteps) == 0 || s.failures == 0:
+	case float64(failingSteps[0].Count)/float64(s.failures) >= 0.9:
+		kind = FailureKindSystematic
+	default:
+		kind = FailureKindMixed
 	}
 
 	// Trend compares the recent window against the PRIOR period only —
@@ -263,11 +267,10 @@ func buildFailureFinding(ac *AnalysisContext, wfID int64, s *workflowFailureStat
 		ByConclusion:      s.byConclusion,
 		ByCategory:        byCategory,
 		FailingSteps:      failingSteps,
-	}
-	if rs, ok := ac.RerunStats[wfID]; ok {
-		detail.RetriedRuns = rs.RetriedRuns
-		detail.ExtraAttempts = rs.ExtraAttempts
-		detail.RerunRate = rs.RerunRate
+		RetriedRuns:       rerun.RetriedRuns,
+		PassedOnRetry:     rerun.PassedOnRetry,
+		ExtraAttempts:     rerun.ExtraAttempts,
+		RerunRate:         rerun.RerunRate,
 	}
 
 	return Finding{

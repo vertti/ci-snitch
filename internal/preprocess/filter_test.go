@@ -204,6 +204,21 @@ func TestComputeRerunStats(t *testing.T) {
 	assert.InDelta(t, 2.0/3.0, ci.RerunRate, 0.01)
 }
 
+func TestComputeRerunStats_CountsRetriedRunsWhoseLastAttemptPassed(t *testing.T) {
+	details := []model.RunDetail{
+		makeDetail(1, "main", "failure", 1),
+		makeDetail(1, "main", "success", 2),
+		makeDetail(2, "main", "failure", 1),
+		makeDetail(2, "main", "failure", 2),
+		makeDetail(3, "main", "success", 1),
+	}
+
+	stats := ComputeRerunStats(details)
+
+	assert.Equal(t, 2, stats[int64(100)].RetriedRuns)
+	assert.Equal(t, 1, stats[int64(100)].PassedOnRetry)
+}
+
 func TestComputeRerunStats_NoRetries(t *testing.T) {
 	details := []model.RunDetail{
 		makeDetail(1, "main", "success", 1),
