@@ -31,6 +31,19 @@ func speedupCategory(t *testing.T, plateaus ...plateau) string {
 // in the given direction.
 func shiftCategory(t *testing.T, direction string, plateaus ...plateau) string {
 	t.Helper()
+	var categories []string
+	shifts := notableShifts(t, plateaus...)
+	for i := range shifts {
+		if shifts[i].Direction == direction {
+			categories = append(categories, shifts[i].Category)
+		}
+	}
+	require.Len(t, categories, 1, "want exactly one notable %s", direction)
+	return categories[0]
+}
+
+func notableShifts(t *testing.T, plateaus ...plateau) []ChangePointDetail {
+	t.Helper()
 	base := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
 	var details []model.RunDetail
 	for _, p := range plateaus {
@@ -50,14 +63,21 @@ func shiftCategory(t *testing.T, direction string, plateaus ...plateau) string {
 
 	result := NewEngine(ChangePointAnalyzer{}).Run(context.Background(), details, details, nil, map[int64]string{900: "CI"})
 
-	var categories []string
+	var shifts []ChangePointDetail
 	for _, f := range result.Findings {
-		if d, ok := f.Detail.(ChangePointDetail); ok && d.Direction == direction && d.Category != CategoryMinor {
-			categories = append(categories, d.Category)
+		if d, ok := f.Detail.(ChangePointDetail); ok && d.Category != CategoryMinor {
+			shifts = append(shifts, d)
 		}
 	}
-	require.Len(t, categories, 1, "want exactly one notable %s", direction)
-	return categories[0]
+	return shifts
+}
+
+func categoriesOf(shifts []ChangePointDetail) []string {
+	categories := make([]string, len(shifts))
+	for i := range shifts {
+		categories[i] = shifts[i].Category
+	}
+	return categories
 }
 
 func TestChangePoints_SlowdownThatStillHoldsIsARegression(t *testing.T) {
@@ -106,4 +126,33 @@ func TestChangePoints_SpeedupThatWasLostIsNotASpeedup(t *testing.T) {
 
 func TestChangePoints_SpeedupFromAPeakToBelowThePriorLevelIsASpeedup(t *testing.T) {
 	assert.Equal(t, CategorySpeedup, speedupCategory(t, plateau{40, 54}, plateau{10, 165}, plateau{28, 16}))
+}
+
+func TestChangePoints_VolatileJobThatNeverCameBackFromASlowdownHasARegression(t *testing.T) {
+	shifts := notableShifts(t, plateau{30, 13}, plateau{20, 98}, plateau{15, 128}, plateau{15, 91}, plateau{15, 120}, plateau{15, 90})
+
+	require.GreaterOrEqual(t, len(shifts), 4, "the fixture must bounce enough to count as oscillating")
+	assert.Equal(t, CategoryRegression, shifts[0].Category, "13s to 98s, and never under 90s again")
+	for _, later := range categoriesOf(shifts[1:]) {
+		assert.Equal(t, CategoryOscillating, later)
+	}
+}
+
+func TestChangePoints_VolatileJobThatKeptASpeedupHasASpeedup(t *testing.T) {
+	shifts := notableShifts(t, plateau{30, 128}, plateau{20, 40}, plateau{15, 25}, plateau{15, 45}, plateau{15, 22}, plateau{15, 44})
+
+	require.GreaterOrEqual(t, len(shifts), 4, "the fixture must bounce enough to count as oscillating")
+	assert.Equal(t, CategorySpeedup, shifts[0].Category, "128s to 40s, and never over 45s again")
+	for _, later := range categoriesOf(shifts[1:]) {
+		assert.Equal(t, CategoryOscillating, later)
+	}
+}
+
+func TestChangePoints_JobBouncingBetweenTwoLevelsHasNoRegressionWhereverItEnds(t *testing.T) {
+	shifts := notableShifts(t, plateau{20, 60}, plateau{15, 90}, plateau{15, 60}, plateau{15, 90}, plateau{15, 60}, plateau{15, 90})
+
+	require.GreaterOrEqual(t, len(shifts), 4)
+	for _, category := range categoriesOf(shifts) {
+		assert.Equal(t, CategoryOscillating, category)
+	}
 }

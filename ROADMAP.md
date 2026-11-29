@@ -378,6 +378,7 @@ Each finding was checked against the raw API, job logs or the cache. Filling the
 - ✅ The markdown report listed every change point above info severity, whatever its category: 195 lines on a 33-day scan, 188 of them from oscillating jobs. It now lists the shifts that still stand, as the table does, and counts the rest in two lines.
 - ✅ The briefing left oscillating jobs out altogether, and the table's "was X now Y" for them took Y from the last oscillating change point listed, not from the end of the series. The briefing now has the same list as the table, and both read the level at the end of the window: a job that drifted from 1m33s to 2m13s over 21 shifts read "now 1m41s (stable)".
 - ✅ The permutation test behind change-point p-values ranked the samples again for each of its 10,000 shuffles. A value keeps its rank wherever a shuffle puts it, so it now ranks once and shuffles the ranks: one test went from 79 ms to 12 ms, a 33-day scan from 92 s to 78 s, with the same p-values.
+- ✅ A job with three or more notable change points and two reversals was oscillating, all of it, including a slowdown it never went back on: a job that went from 2m52s to about 3m50s and wobbled there read as volatile, not slower. A shift such a job never went back on (every level after it notably past every level before it) is now a regression or a speedup; the wobble around it stays oscillating.
 
 Order: R1, R2, R4, R7 (trust) → R3, R5, R6 (fetch cost) → R8–R10 → R11–R13.
 
