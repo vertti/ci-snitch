@@ -1001,3 +1001,38 @@ func TestTableAndMarkdown_HideRevertedShiftsUnlessVerbose(t *testing.T) {
 		assert.Contains(t, verbose.String(), "back-to-normal", name)
 	}
 }
+
+func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *testing.T) {
+	shift := func(job, category string, pct float64) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: job, Direction: analyze.DirectionSlowdown, Category: category,
+				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute), PctChange: pct, PValue: 0.001,
+				Persistence: analyze.PersistencePersistent, PostChangeRuns: 20, CommitSHA: "aabbccdd11223344",
+			},
+		}
+	}
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{
+			shift("still-slow", analyze.CategoryRegression, 60),
+			shift("bouncy", analyze.CategoryOscillating, 41),
+			shift("bouncy", analyze.CategoryOscillating, 42),
+			shift("bouncy", analyze.CategoryOscillating, 43),
+			shift("jumpy", analyze.CategoryOscillating, 44),
+			shift("folded", analyze.CategoryMinor, 45),
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
+	out := buf.String()
+
+	assert.Contains(t, out, "## Performance Changes (1)")
+	assert.Contains(t, out, "still-slow")
+	assert.NotContains(t, out, "+41%")
+	assert.NotContains(t, out, "+45%")
+	assert.Contains(t, out, "4 change points on 2 oscillating jobs left out")
+	assert.Contains(t, out, "1 minor or reverted change point hidden")
+}
