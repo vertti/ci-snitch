@@ -65,11 +65,11 @@ func TestPostProcess_RegressionDedupScopedToWorkflow(t *testing.T) {
 	// Neither may demote the other: they are different jobs.
 	findings := []Finding{
 		{Type: TypeChangepoint, Severity: SeverityWarning, Detail: ChangePointDetail{
-			WorkflowName: "CI", JobName: "test", Direction: DirectionSlowdown,
+			WorkflowName: "CI", JobName: "test", Direction: DirectionSlowdown, PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(8 * time.Minute),
 			Persistence: PersistencePersistent, PctChange: 15, Date: time.Now().Add(-2 * time.Hour),
 		}},
 		{Type: TypeChangepoint, Severity: SeverityWarning, Detail: ChangePointDetail{
-			WorkflowName: "Deploy", JobName: "test", Direction: DirectionSlowdown,
+			WorkflowName: "Deploy", JobName: "test", Direction: DirectionSlowdown, PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(8 * time.Minute),
 			Persistence: PersistencePersistent, PctChange: 20, Date: time.Now().Add(-1 * time.Hour),
 		}},
 	}
@@ -93,7 +93,7 @@ func TestPostProcess_MultipleComparisonsDemoteBorderlineChangePoints(t *testing.
 	// whole batch; strong signals must.
 	mk := func(job string, p float64, sev string) Finding {
 		return Finding{Type: TypeChangepoint, Severity: sev, Detail: ChangePointDetail{
-			WorkflowName: "CI", JobName: job, Direction: DirectionSlowdown,
+			WorkflowName: "CI", JobName: job, Direction: DirectionSlowdown, PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(8 * time.Minute),
 			Persistence: PersistencePersistent, PctChange: 40, PValue: p,
 			Date: time.Now(),
 		}}
@@ -168,7 +168,7 @@ func TestPostProcess_HighOverlapDowngradedToMinor(t *testing.T) {
 func TestPostProcess_LowOverlapKeepsRegression(t *testing.T) {
 	findings := []Finding{
 		{Type: TypeChangepoint, Severity: SeverityWarning, Detail: ChangePointDetail{
-			JobName: "build", Direction: DirectionSlowdown,
+			JobName: "build", Direction: DirectionSlowdown, PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(8 * time.Minute),
 			Persistence: PersistencePersistent, PctChange: 25,
 			OverlapRatio: 0.1, // 10% overlap — genuine shift
 		}},
@@ -234,7 +234,7 @@ func analyzeChangePoints(t *testing.T, durations []time.Duration) []Finding {
 func TestPostProcess_RepeatedSlowdownsAreARegressionNotOscillation(t *testing.T) {
 	slowdown := func(pct float64) Finding {
 		return Finding{Type: TypeChangepoint, Severity: SeverityWarning, Detail: ChangePointDetail{
-			WorkflowName: "CI", JobName: "build", Direction: DirectionSlowdown,
+			WorkflowName: "CI", JobName: "build", Direction: DirectionSlowdown, PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(8 * time.Minute),
 			Persistence: PersistencePersistent, PctChange: pct,
 		}}
 	}
@@ -258,6 +258,7 @@ func TestPostProcess_RevertedSlowdownIsNotAnActiveRegression(t *testing.T) {
 		{Type: TypeChangepoint, Severity: SeverityCritical, Detail: ChangePointDetail{
 			WorkflowName: "CI", JobName: "build", Direction: DirectionSlowdown,
 			Persistence: PersistenceTransient, PctChange: 60,
+			PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(5 * time.Minute),
 		}},
 		{Type: TypeChangepoint, Severity: SeverityCritical, Detail: ChangePointDetail{
 			WorkflowName: "CI", JobName: "build", Direction: DirectionSpeedup,
@@ -283,12 +284,14 @@ func TestPostProcess_ConsecutiveSlowdownsReadAsOneRegressionFromFirstLevelToLast
 	onset := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	big := Finding{Type: TypeChangepoint, Severity: SeverityCritical, Detail: ChangePointDetail{
 		WorkflowName: "Deploy", JobName: "deploy", Direction: DirectionSlowdown,
+		PriorLevel: Duration(320 * time.Second), CurrentLevel: Duration(1326 * time.Second),
 		BeforeMean: Duration(320 * time.Second), AfterMean: Duration(1192 * time.Second), PctChange: 272.5,
 		CommitSHA: "aaaaaaa1", Date: onset, ChangeIdx: 6,
 		Persistence: PersistenceInconclusive, PostChangeRuns: 8,
 	}}
 	small := Finding{Type: TypeChangepoint, Severity: SeverityWarning, Detail: ChangePointDetail{
 		WorkflowName: "Deploy", JobName: "deploy", Direction: DirectionSlowdown,
+		PriorLevel: Duration(1192 * time.Second), CurrentLevel: Duration(1326 * time.Second),
 		BeforeMean: Duration(1192 * time.Second), AfterMean: Duration(1326 * time.Second), PctChange: 11.2,
 		CommitSHA: "bbbbbbb2", Date: onset.Add(24 * time.Hour), ChangeIdx: 14,
 		Persistence: PersistencePersistent, PostChangeRuns: 218,
@@ -310,7 +313,7 @@ func TestPostProcess_ConsecutiveSlowdownsReadAsOneRegressionFromFirstLevelToLast
 
 func TestPostProcess_SingleRegressionIsLeftAsItIs(t *testing.T) {
 	only := Finding{Type: TypeChangepoint, Severity: SeverityCritical, Detail: ChangePointDetail{
-		WorkflowName: "CI", JobName: "build", Direction: DirectionSlowdown,
+		WorkflowName: "CI", JobName: "build", Direction: DirectionSlowdown, PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(8 * time.Minute),
 		BeforeMean: Duration(300 * time.Second), AfterMean: Duration(480 * time.Second), PctChange: 60,
 		Persistence: PersistencePersistent, PostChangeRuns: 20,
 	}}
