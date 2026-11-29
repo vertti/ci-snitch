@@ -638,15 +638,15 @@ func TestTableFormatter_OscillatingJobs(t *testing.T) {
 	result := analyze.AnalysisResult{
 		Findings: []analyze.Finding{
 			{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
-				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating,
+				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating, CurrentLevel: dur(8 * time.Minute),
 				BeforeMean: dur(5 * time.Minute), AfterMean: dur(7 * time.Minute),
 			}},
 			{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
-				JobName: "test", Direction: analyze.DirectionSpeedup, Category: analyze.CategoryOscillating,
+				JobName: "test", Direction: analyze.DirectionSpeedup, Category: analyze.CategoryOscillating, CurrentLevel: dur(8 * time.Minute),
 				BeforeMean: dur(7 * time.Minute), AfterMean: dur(5 * time.Minute),
 			}},
 			{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
-				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating,
+				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating, CurrentLevel: dur(8 * time.Minute),
 				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute),
 			}},
 		},
@@ -666,9 +666,10 @@ func TestTableFormatter_OscillatingJobs(t *testing.T) {
 
 func TestTableFormatter_OscillatingJobsWithTheSameNameStayPerWorkflow(t *testing.T) {
 	shift := func(workflow string, before, after time.Duration) analyze.Finding {
+		now := map[string]time.Duration{"CI": 8 * time.Minute, "Release": 12 * time.Minute}[workflow]
 		return analyze.Finding{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
 			WorkflowName: workflow, JobName: "build", Category: analyze.CategoryOscillating,
-			BeforeMean: dur(before), AfterMean: dur(after),
+			BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(now),
 		}}
 	}
 	result := analyze.AnalysisResult{
@@ -1035,4 +1036,55 @@ func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *
 	assert.NotContains(t, out, "+45%")
 	assert.Contains(t, out, "4 change points on 2 oscillating jobs left out")
 	assert.Contains(t, out, "1 minor or reverted change point hidden")
+}
+
+func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *testing.T) {
+	shift := func(before, after time.Duration) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
+				BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(133 * time.Second),
+			},
+		}
+	}
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{
+			shift(93*time.Second, 150*time.Second),
+			shift(150*time.Second, 100*time.Second),
+			shift(100*time.Second, 133*time.Second),
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, result))
+
+	assert.Contains(t, buf.String(), "## Oscillating Jobs")
+	assert.Contains(t, buf.String(), "- CI / bouncy: 3 shifts, was 1m33s, now 2m13s (trending up)")
+}
+
+func TestLLMFormatter_NoOscillatingSectionWithoutOscillatingJobs(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
+
+	assert.NotContains(t, buf.String(), "Oscillating Jobs")
+}
+
+func TestOscillatingJobs_StartAndEndFollowTheSeriesNotTheListingOrder(t *testing.T) {
+	shift := func(idx int, before, after time.Duration) analyze.Finding {
+		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
+			WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
+			ChangeIdx: idx, BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(133 * time.Second),
+		}}
+	}
+
+	jobs := oscillatingJobs([]analyze.Finding{
+		shift(25, 150*time.Second, 100*time.Second),
+		shift(10, 93*time.Second, 150*time.Second),
+	})
+
+	require.Len(t, jobs, 1)
+	assert.Equal(t, dur(93*time.Second), jobs[0].was)
+	assert.Equal(t, dur(133*time.Second), jobs[0].now, "the level at the end of the window, which a later minor change point can set")
 }
