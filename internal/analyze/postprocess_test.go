@@ -338,3 +338,17 @@ func TestEngine_SteadilySlowingJobReportsItsWholeSlowdown(t *testing.T) {
 	assert.InDelta(t, 180.0, regressions[0].PctChange, 1.0)
 	assert.Equal(t, 3, regressions[0].Slowdowns)
 }
+
+func TestPostProcess_OutlierGroupSumsTheTimeOverTheMedian(t *testing.T) {
+	findings := []Finding{
+		{Type: TypeOutlier, Severity: SeverityWarning, Detail: OutlierDetail{WorkflowName: "CI", JobName: "test", Duration: Duration(5 * time.Minute), Excess: Duration(2 * time.Minute)}},
+		{Type: TypeOutlier, Severity: SeverityWarning, Detail: OutlierDetail{WorkflowName: "CI", JobName: "test", Duration: Duration(10 * time.Minute), Excess: Duration(7 * time.Minute)}},
+	}
+
+	result := postProcess(findings)
+
+	require.Len(t, result, 1)
+	d, ok := result[0].Detail.(OutlierGroupDetail)
+	require.True(t, ok)
+	assert.Equal(t, Duration(9*time.Minute), d.ExcessTotal)
+}

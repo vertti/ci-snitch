@@ -272,7 +272,7 @@ func richTestResult() *analyze.AnalysisResult {
 			Type: analyze.TypeOutlier, Severity: analyze.SeverityCritical,
 			Title: "Outliers in CI / build",
 			Detail: analyze.OutlierGroupDetail{
-				WorkflowName: "CI", JobName: "build", Count: 5,
+				WorkflowName: "CI", JobName: "build", Count: 5, ExcessTotal: dur(32 * time.Minute),
 				WorstDuration: dur(15 * time.Minute), WorstPercentile: 99,
 				WorstCommitSHA: "aabbccdd11223344", MaxSeverity: analyze.SeverityCritical,
 			},
@@ -878,4 +878,44 @@ func TestTableFormatter_TriageRowDoesNotCallFailingWorkflowsFlaky(t *testing.T) 
 
 	assert.Contains(t, buf.String(), "Failing:")
 	assert.NotContains(t, buf.String(), "Flaky:")
+}
+
+func outlierGroup(job string, count int, excess, worst time.Duration) analyze.Finding {
+	return analyze.Finding{
+		Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning, Title: "Outliers in CI / " + job,
+		Detail: analyze.OutlierGroupDetail{
+			WorkflowName: "CI", JobName: job, Count: count, ExcessTotal: dur(excess),
+			WorstDuration: dur(worst), WorstPercentile: 99, MaxSeverity: analyze.SeverityWarning,
+		},
+	}
+}
+
+func TestLLMFormatter_OutlierSuggestionsRankByTimeLostAndCutTheTail(t *testing.T) {
+	result := &analyze.AnalysisResult{Findings: []analyze.Finding{
+		outlierGroup("lint", 20, 40*time.Second, 16*time.Second),
+		outlierGroup("e2e", 13, 55*time.Minute, 10*time.Minute),
+		outlierGroup("unit", 9, 12*time.Minute, 7*time.Minute),
+		outlierGroup("build", 8, 30*time.Minute, 9*time.Minute),
+		outlierGroup("deploy", 5, 3*time.Hour, time.Hour),
+		outlierGroup("docs", 7, 2*time.Minute, 28*time.Second),
+		outlierGroup("scan", 6, 5*time.Minute, 4*time.Minute),
+		outlierGroup("rare", 2, 9*time.Hour, 5*time.Hour),
+	}}
+
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, result))
+	out := buf.String()
+
+	order := []string{`"deploy" has 5 outliers`, `"e2e" has 13 outliers`, `"build" has 8 outliers`, `"unit" has 9 outliers`, `"scan" has 6 outliers`}
+	last := -1
+	for _, want := range order {
+		at := strings.Index(out, want)
+		require.Greater(t, at, last, "%s is missing or out of order", want)
+		last = at
+	}
+	assert.Contains(t, out, `"deploy" has 5 outliers, 3h0m over the median in total (worst 1h0m)`)
+	assert.NotContains(t, out, `"lint" has`)
+	assert.NotContains(t, out, `"docs" has`)
+	assert.NotContains(t, out, `"rare" has`)
+	assert.Contains(t, out, "2 more have recurring outliers, 2m40s over their medians in total")
 }

@@ -488,11 +488,24 @@ func suggestFromCosts(findings []analyze.Finding) []string {
 	return s
 }
 
+const maxOutlierSuggestions = 5
+
 func suggestFromOutliers(findings []analyze.Finding, volatileSteps map[wfJobKey]volatileStep) []string {
-	var s []string
+	var groups []*analyze.OutlierGroupDetail
 	for _, f := range findings {
-		d, ok := f.Detail.(analyze.OutlierGroupDetail)
-		if !ok || d.Count < 5 {
+		if d, ok := f.Detail.(analyze.OutlierGroupDetail); ok && d.Count >= 5 {
+			groups = append(groups, &d)
+		}
+	}
+	slices.SortStableFunc(groups, func(a, b *analyze.OutlierGroupDetail) int {
+		return cmp.Compare(b.ExcessTotal, a.ExcessTotal)
+	})
+
+	var s []string
+	var tail analyze.Duration
+	for i, d := range groups {
+		if i >= maxOutlierSuggestions {
+			tail += d.ExcessTotal
 			continue
 		}
 		subject := d.WorkflowName
@@ -503,8 +516,11 @@ func suggestFromOutliers(findings []analyze.Finding, volatileSteps map[wfJobKey]
 		if vs, ok := volatileSteps[wfJobKey{d.WorkflowName, d.JobName}]; ok {
 			hint = fmt.Sprintf("step %q is %.1fx volatile and likely the cause", vs.name, vs.volatility)
 		}
-		s = append(s, fmt.Sprintf("%q has %d outliers (worst %s) -- %s",
-			subject, d.Count, fmtDur(d.WorstDuration), hint))
+		s = append(s, fmt.Sprintf("%q has %d outliers, %s over the median in total (worst %s) -- %s",
+			subject, d.Count, fmtDur(d.ExcessTotal), fmtDur(d.WorstDuration), hint))
+	}
+	if more := len(groups) - maxOutlierSuggestions; more > 0 {
+		s = append(s, fmt.Sprintf("%d more have recurring outliers, %s over their medians in total", more, fmtDur(tail)))
 	}
 	return s
 }

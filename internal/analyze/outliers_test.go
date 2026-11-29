@@ -206,3 +206,21 @@ func TestSeverityFromPercentile(t *testing.T) {
 	assert.Equal(t, "warning", severityFromPercentile(96))
 	assert.Equal(t, "info", severityFromPercentile(80))
 }
+
+func TestOutlierAnalyzer_SaysHowFarOverTheMedianEachOutlierRan(t *testing.T) {
+	details := makeOutlierDetails(20)
+	slow := &details[15]
+	slow.Run.UpdatedAt = slow.Run.StartedAt.Add(30 * time.Minute)
+	slow.Jobs[0].CompletedAt = slow.Jobs[0].StartedAt.Add(15 * time.Minute)
+
+	findings, err := OutlierAnalyzer{}.Analyze(context.Background(), &AnalysisContext{Details: details})
+	require.NoError(t, err)
+
+	var job OutlierDetail
+	for _, f := range findings {
+		if d, ok := f.Detail.(OutlierDetail); ok && d.RunID == slow.Run.ID && d.JobName == "build" {
+			job = d
+		}
+	}
+	assert.Equal(t, Duration(15*time.Minute-defaultTestDur/2), job.Excess)
+}

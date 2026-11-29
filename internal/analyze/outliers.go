@@ -16,6 +16,7 @@ type OutlierDetail struct {
 	RunID        int64    `json:"run_id"`
 	CommitSHA    string   `json:"commit_sha"`
 	Duration     Duration `json:"duration"`
+	Excess       Duration `json:"excess"` // duration over the series median
 	Percentile   float64  `json:"percentile"`
 	WorkflowName string   `json:"workflow_name"`
 	JobName      string   `json:"job_name,omitempty"`
@@ -88,6 +89,7 @@ func (o OutlierAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Find
 		wfName := ac.WorkflowName(wfID)
 		idxMap := wfRuns[wfID]
 		outliers := o.detect(durations)
+		median := secondsToDuration(stats.Median(durations))
 		minGate := effectiveMinPercentile(minPct, len(durations))
 		for _, out := range outliers {
 			if out.Percentile < minGate {
@@ -105,6 +107,7 @@ func (o OutlierAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Find
 					RunID:        d.Run.ID,
 					CommitSHA:    d.Run.HeadSHA,
 					Duration:     Duration(d.Duration()),
+					Excess:       Duration(d.Duration()) - median,
 					Percentile:   out.Percentile,
 					WorkflowName: wfName,
 				},
@@ -118,6 +121,7 @@ func (o OutlierAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Find
 		js := series[k]
 		wfName := ac.WorkflowName(k.WorkflowID)
 		outliers := o.detect(js.Durations)
+		median := secondsToDuration(stats.Median(js.Durations))
 		minGate := effectiveMinPercentile(minPct, len(js.Durations))
 		for _, out := range outliers {
 			if out.Percentile < minGate {
@@ -136,6 +140,7 @@ func (o OutlierAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Find
 					RunID:        d.Run.ID,
 					CommitSHA:    d.Run.HeadSHA,
 					Duration:     Duration(job.Duration()),
+					Excess:       Duration(job.Duration()) - median,
 					Percentile:   out.Percentile,
 					WorkflowName: wfName,
 					JobName:      job.Name,
@@ -175,4 +180,8 @@ func severityFromPercentile(p float64) string {
 	default:
 		return SeverityInfo
 	}
+}
+
+func secondsToDuration(seconds float64) Duration {
+	return Duration(time.Duration(seconds * float64(time.Second)))
 }
