@@ -15,6 +15,7 @@ import (
 	"github.com/vertti/ci-snitch/internal/analyze"
 	"github.com/vertti/ci-snitch/internal/app"
 	"github.com/vertti/ci-snitch/internal/github"
+	"github.com/vertti/ci-snitch/internal/model"
 	"github.com/vertti/ci-snitch/internal/output"
 	"github.com/vertti/ci-snitch/internal/store"
 )
@@ -57,30 +58,22 @@ func run() error {
 	}
 	fmt.Printf("Found %d workflows\n", len(workflows))
 
-	if len(workflows) == 0 {
-		return nil
-	}
-
-	wf := workflows[0]
-	since := time.Now().AddDate(0, 0, -3)
-	runs, fetchWarnings, err := c.FetchRuns(ctx, wf.ID, since, "")
+	tgt, err := pickTarget(workflows, func(wf model.Workflow, since time.Time) ([]model.WorkflowRun, error) {
+		runs, warnings, err := c.FetchRuns(ctx, wf.ID, since, "")
+		for _, w := range warnings {
+			fmt.Printf("WARNING: %s\n", w.Message)
+		}
+		return runs, err
+	}, time.Now())
 	if err != nil {
 		return err
 	}
-	for _, w := range fetchWarnings {
-		fmt.Printf("WARNING: %s\n", w.Message)
-	}
-	fmt.Printf("Workflow %q: %d runs in last 3 days\n", wf.Name, len(runs))
-
-	limit := min(3, len(runs))
-	if limit == 0 {
-		fmt.Println("No runs to hydrate")
-		return nil
-	}
+	wf, runs, since := tgt.wf, tgt.runs, tgt.since
+	fmt.Printf("Workflow %q: %d runs since %s\n", wf.Name, len(runs), since.Format("2006-01-02"))
 
 	// The production hot path is GraphQL batching (REST is the fallback);
 	// smoke must exercise what the CLI actually runs.
-	details, warnings := c.FetchRunDetailsGraphQL(ctx, runs[:limit])
+	details, warnings := c.FetchRunDetailsGraphQL(ctx, runs[:min(3, len(runs))])
 	fmt.Printf("Hydrated %d runs, %d warnings\n", len(details), len(warnings))
 
 	for _, w := range warnings {
@@ -138,6 +131,30 @@ func run() error {
 
 	return checkServiceRun(ctx, &app.Service{Client: c, Store: s, Prog: output.NewProgressQuiet()},
 		&app.Options{Repo: repo, Since: since, Workflow: wf.Name})
+}
+
+type target struct {
+	wf    model.Workflow
+	runs  []model.WorkflowRun
+	since time.Time
+}
+
+// pickTarget widens the window only when three days hold nothing, so a busy
+// repo keeps a cheap scan and a quiet one still exercises the pipeline.
+func pickTarget(workflows []model.Workflow, runsSince func(model.Workflow, time.Time) ([]model.WorkflowRun, error), now time.Time) (target, error) {
+	for _, days := range []int{3, 30} {
+		since := now.AddDate(0, 0, -days)
+		for _, wf := range workflows {
+			runs, err := runsSince(wf, since)
+			if err != nil {
+				return target{}, err
+			}
+			if len(runs) > 0 {
+				return target{wf: wf, runs: runs, since: since}, nil
+			}
+		}
+	}
+	return target{}, fmt.Errorf("%d workflows, none with a run in the last 30 days: nothing was exercised, pass a busier repo", len(workflows))
 }
 
 // checkServiceRun runs the CLI's own orchestration. A healthy scan hydrates
