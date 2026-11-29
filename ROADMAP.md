@@ -372,6 +372,7 @@ Each finding was checked against the raw API, job logs or the cache. Filling the
 - ✅ When every run of one `--branch-category` failed to hydrate and other categories did not, the error read "no runs found for --branch-category". It now says none of the N listed runs could be fetched, with the first warning.
 - ✅ The rate-limit warning did not say when to retry. It now ends with the time GitHub named (`Retry-After` on a secondary limit, the reset when the primary pool is empty); the partial-data notice repeats it and JSON carries it as `retry_at` on the diagnostic and as `meta.retry_at`. Nothing sleeps: the caller that waits (R4) reads the time.
 - ✅ Two runs over the same data gave different reports wherever values tied: rankings had no tie-break, and the change-point and outlier analyzers emitted findings in map order. On the scan above about 25 of 550 findings differed between identical runs, including which steps made a job's top three. Every ranking now breaks ties by name and those analyzers walk their jobs in a fixed order; two back-to-back reports are byte-identical.
+- ✅ Change-point rows, the regression line and the suggestions named a job without its workflow, so a `build` job in two workflows gave two indistinguishable lines. They now read `workflow / job`, as the outlier and step sections already did.
 
 Order: R1, R2, R4, R7 (trust) → R3, R5, R6 (fetch cost) → R8–R10 → R11–R13.
 

@@ -167,3 +167,14 @@ func partialDataNotice(meta *analyze.ResultMeta) string {
 func notableQueue(q *analyze.QueueStats) bool {
 	return q.Median.Std() >= time.Minute || q.P95.Std() >= time.Minute
 }
+
+// jobLabel names a job with its workflow: job names repeat across workflows.
+func jobLabel(workflow, job string) string {
+	switch {
+	case job == "":
+		return workflow
+	case workflow == "":
+		return job
+	}
+	return workflow + " / " + job
+}
