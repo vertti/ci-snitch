@@ -820,3 +820,18 @@ func TestFormatters_QueueTimeShowsTheTailAndIgnoresRunnerPickup(t *testing.T) {
 	assert.Contains(t, render(LLMFormatter{}, 7*time.Second, 27*time.Minute+34*time.Second), "| 7s (p95 27m34s) |")
 	assert.Contains(t, render(LLMFormatter{}, 6*time.Second, 38*time.Second), "| 6s |")
 }
+
+func TestLLMFormatter_UndersizedRunnerIsTaggedAsAQuestion(t *testing.T) {
+	result := &analyze.AnalysisResult{Findings: []analyze.Finding{{
+		Type: analyze.TypeRunner, Severity: analyze.SeverityInfo, Title: "Runner sizing: Deploy / deploy",
+		Detail: analyze.RunnerDetail{
+			WorkflowName: "Deploy", JobName: "deploy", RunnerLabel: "ubuntu-latest", Cores: 2,
+			Issue: analyze.IssueUndersized, Suggestion: "job takes 22m on 2 cores",
+		},
+	}}}
+
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, result))
+
+	assert.Contains(t, buf.String(), "- [undersized?] Deploy / deploy")
+}

@@ -226,8 +226,12 @@ func llmWriteRunners(w io.Writer, runners []analyze.Finding) {
 		if !ok {
 			continue
 		}
+		tag := d.Issue
+		if tag == analyze.IssueUndersized {
+			tag += "?"
+		}
 		_, _ = fmt.Fprintf(w, "- [%s] %s / %s (%s, %d cores): %s\n",
-			d.Issue, d.WorkflowName, d.JobName, d.RunnerLabel, d.Cores, d.Suggestion)
+			tag, d.WorkflowName, d.JobName, d.RunnerLabel, d.Cores, d.Suggestion)
 	}
 }
 

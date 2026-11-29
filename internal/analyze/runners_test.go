@@ -75,3 +75,35 @@ func TestRunnerAnalyzer_NoCostClaimWithoutKnownMultiplier(t *testing.T) {
 	assert.NotContains(t, d.Suggestion, "cost",
 		"no cost claim without a known GitHub billing multiplier")
 }
+
+func TestRunnerAnalyzer_LongJobOnASmallRunnerAsksInsteadOfRecommending(t *testing.T) {
+	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	var details []model.RunDetail
+	for i := range 6 {
+		start := base.Add(time.Duration(i) * time.Hour)
+		details = append(details, model.RunDetail{
+			Run: model.WorkflowRun{
+				ID: int64(2000 + i), WorkflowID: 100, WorkflowName: "Deploy",
+				Status: "completed", Conclusion: "success",
+				CreatedAt: start, StartedAt: start, UpdatedAt: start.Add(23 * time.Minute),
+			},
+			Jobs: []model.Job{{
+				Name: "deploy", StartedAt: start, CompletedAt: start.Add(22 * time.Minute),
+				Labels: []string{"ubuntu-latest"},
+			}},
+		})
+	}
+
+	findings, err := RunnerAnalyzer{}.Analyze(context.Background(), &AnalysisContext{
+		Details:       details,
+		WorkflowNames: map[int64]string{100: "Deploy"},
+	})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+
+	d, ok := findings[0].Detail.(RunnerDetail)
+	require.True(t, ok)
+	assert.Equal(t, IssueUndersized, d.Issue)
+	assert.Contains(t, d.Suggestion, "is it CPU-bound?")
+	assert.NotContains(t, d.Suggestion, "consider larger runner")
+}

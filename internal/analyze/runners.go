@@ -42,7 +42,7 @@ const (
 	// A short job on a large runner is wasteful
 	oversizedThresholdSec = 120 // 2 minutes
 	oversizedMinCores     = 8
-	// A long job on a small runner could benefit from more cores
+	// Duration is all this sees: a long job on a small runner may be waiting, not computing
 	undersizedThresholdSec = 900 // 15 minutes
 	undersizedMaxCores     = 4
 )
@@ -110,7 +110,7 @@ func (RunnerAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Finding
 			}
 		case ja.cores <= undersizedMaxCores && median > undersizedThresholdSec:
 			issue = IssueUndersized
-			suggestion = fmt.Sprintf("job takes %s on %d cores — consider larger runner to reduce wait",
+			suggestion = fmt.Sprintf("job takes %s on %d cores — is it CPU-bound? A larger runner shortens it only if so",
 				fmtSeconds(median), ja.cores)
 		default:
 			continue
