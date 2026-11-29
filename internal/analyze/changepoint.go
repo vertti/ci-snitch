@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/vertti/ci-snitch/internal/model"
 	"github.com/vertti/ci-snitch/internal/stats"
 )
 
@@ -15,6 +16,7 @@ import (
 type ChangePointDetail struct {
 	WorkflowName   string    `json:"workflow_name"`
 	JobName        string    `json:"job_name"`
+	StepName       string    `json:"step_name,omitempty"`
 	ChangeIdx      int       `json:"change_idx"`
 	BeforeMean     Duration  `json:"before_mean"`   // median of the segment before the change
 	AfterMean      Duration  `json:"after_mean"`    // median of the segment after it
@@ -50,6 +52,9 @@ type ChangePointAnalyzer struct {
 	ThresholdMultiplier float64
 	// MinSegment is the minimum runs between change points (default: 5)
 	MinSegment int
+	// notableOnly drops shifts under the absolute floor before the
+	// significance test, which is the costly part and cannot rescue them.
+	notableOnly bool
 }
 
 // Name implements Analyzer.
@@ -73,6 +78,41 @@ func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]
 		return nil, nil
 	}
 
+	var findings []Finding
+
+	// Per-(workflow, job) change-point detection over the shared
+	// chronological series (see AnalysisContext.JobSeries).
+	series := ac.JobSeries()
+	for _, jk := range sortedJobKeys(series) {
+		js := series[jk]
+		runs := make([]*model.WorkflowRun, len(js.Refs))
+		for i, ref := range js.Refs {
+			runs[i] = &ac.Details[ref.DetailIdx].Run
+		}
+		findings = append(findings, c.detect(TypeChangepoint, ac.WorkflowName(jk.WorkflowID),
+			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs})...)
+	}
+
+	return findings, nil
+}
+
+// changeSeries is one job's or step's durations in run order; runs[i] is the
+// run sample i came from.
+type changeSeries struct {
+	workflowID int64
+	job, step  string
+	durations  []float64 // seconds
+	runs       []*model.WorkflowRun
+}
+
+func (s *changeSeries) title(direction string) string {
+	if s.step != "" {
+		return fmt.Sprintf("Performance %s in step %q of job %q", direction, s.step, s.job)
+	}
+	return fmt.Sprintf("Performance %s in job %q", direction, s.job)
+}
+
+func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries) []Finding {
 	threshold := c.ThresholdMultiplier
 	if threshold == 0 {
 		threshold = 4.0
@@ -81,119 +121,115 @@ func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]
 	if minSeg == 0 {
 		minSeg = 5
 	}
+	if len(s.durations) < 2*minSeg {
+		return nil
+	}
 
 	var findings []Finding
 
-	// Per-(workflow, job) change-point detection over the shared
-	// chronological series (see AnalysisContext.JobSeries).
-	series := ac.JobSeries()
-	for _, jk := range sortedJobKeys(series) {
-		js := series[jk]
-		wfName := ac.WorkflowName(jk.WorkflowID)
-		if len(js.Durations) < 2*minSeg {
+	// Clamp isolated extreme values before changepoint detection.
+	// A single 38-min run in a 10-min job can fool CUSUM into reporting
+	// a persistent regression when the job actually got faster. A run of
+	// minSeg shifted values is a level CUSUM must see, so it stays.
+	clamped := stats.ClampOutliers(s.durations, 4.0, minSeg)
+	cps := stats.CUSUMDetect(clamped, threshold, minSeg)
+	var currentLevel float64
+	if len(cps) > 0 {
+		currentLevel = stats.Median(s.durations[cps[len(cps)-1].Index:])
+	}
+	for cpIdx, cp := range cps {
+		// The run where the change surfaced, for commit/date context
+		run := s.runs[cp.Index]
+
+		// Both segments are bounded by the neighboring change points:
+		// comparing the full prefix/suffix would mix levels from other
+		// segments (a 5m→8m→5m series would report the speedup against a
+		// 6.5m average instead of the 8m plateau) and make the p-value
+		// test the wrong hypothesis.
+		segStart := 0
+		if cpIdx > 0 {
+			segStart = cps[cpIdx-1].Index
+		}
+		postChangeEnd := len(s.durations)
+		if cpIdx+1 < len(cps) {
+			postChangeEnd = cps[cpIdx+1].Index
+		}
+		before := s.durations[segStart:cp.Index]
+		after := s.durations[cp.Index:postChangeEnd]
+
+		// Segment levels are medians of the raw values. A mean would let
+		// one extreme outlier manufacture a large "% change" out of a
+		// flat level, and the clamped series is fitted to the whole
+		// history, which pulls a short segment toward the long one.
+		beforeMean := stats.Median(before)
+		afterMean := stats.Median(after)
+		if c.notableOnly && math.Abs(afterMean-beforeMean) < minAbsDeltaSeconds {
 			continue
 		}
 
-		// Clamp isolated extreme values before changepoint detection.
-		// A single 38-min run in a 10-min job can fool CUSUM into reporting
-		// a persistent regression when the job actually got faster. A run of
-		// minSeg shifted values is a level CUSUM must see, so it stays.
-		clamped := stats.ClampOutliers(js.Durations, 4.0, minSeg)
-		cps := stats.CUSUMDetect(clamped, threshold, minSeg)
-		var currentLevel float64
-		if len(cps) > 0 {
-			currentLevel = stats.Median(js.Durations[cps[len(cps)-1].Index:])
+		// Significance on raw values: Mann-Whitney is rank-based, so a
+		// single outlier has bounded influence. The RNG is seeded from
+		// stable inputs so the Monte-Carlo permutation path yields the
+		// same p-value on every invocation — unseeded, p-values near the
+		// 0.05 boundary drifted ~5% between runs on identical data.
+		_, pValue := stats.MannWhitneyURand(before, after, seededRNG(s.workflowID, s.job+s.step, cp.Index))
+		pctChange := 0.0
+		if beforeMean != 0 {
+			pctChange = (afterMean - beforeMean) / beforeMean * 100
 		}
-		for cpIdx, cp := range cps {
-			// The run where the change surfaced, for commit/date context
-			d := ac.Details[js.Refs[cp.Index].DetailIdx]
-
-			// Both segments are bounded by the neighboring change points:
-			// comparing the full prefix/suffix would mix levels from other
-			// segments (a 5m→8m→5m series would report the speedup against a
-			// 6.5m average instead of the 8m plateau) and make the p-value
-			// test the wrong hypothesis.
-			segStart := 0
-			if cpIdx > 0 {
-				segStart = cps[cpIdx-1].Index
-			}
-			postChangeEnd := len(js.Durations)
-			if cpIdx+1 < len(cps) {
-				postChangeEnd = cps[cpIdx+1].Index
-			}
-			before := js.Durations[segStart:cp.Index]
-			after := js.Durations[cp.Index:postChangeEnd]
-
-			// Significance on raw values: Mann-Whitney is rank-based, so a
-			// single outlier has bounded influence. The RNG is seeded from
-			// stable inputs so the Monte-Carlo permutation path yields the
-			// same p-value on every invocation — unseeded, p-values near the
-			// 0.05 boundary drifted ~5% between runs on identical data.
-			_, pValue := stats.MannWhitneyURand(before, after, seededRNG(jk.WorkflowID, jk.Job, cp.Index))
-
-			// Segment levels are medians of the raw values. A mean would let
-			// one extreme outlier manufacture a large "% change" out of a
-			// flat level, and the clamped series is fitted to the whole
-			// history, which pulls a short segment toward the long one.
-			beforeMean := stats.Median(before)
-			afterMean := stats.Median(after)
-			pctChange := 0.0
-			if beforeMean != 0 {
-				pctChange = (afterMean - beforeMean) / beforeMean * 100
-			}
-			direction := DirectionSlowdown
-			if pctChange < 0 {
-				direction = DirectionSpeedup
-			}
-
-			// Persistence: how many runs after the change, how stable, did it revert?
-			postSegment := after
-			postChangeRuns := len(postSegment)
-			postChangeCV := coefficientOfVariation(postSegment)
-			persistence := classifyPersistence(postChangeRuns, minSeg, cps, cpIdx)
-
-			// Overlap ratio: what fraction of after-points fall within the
-			// before-segment's IQR? High overlap suggests the "shift" is
-			// driven by a few outliers, not a genuine level change.
-			overlapRatio := computeOverlapRatio(before, after)
-
-			absDelta := math.Abs(afterMean - beforeMean)
-			severity := classifyChangePoint(pValue, pctChange, absDelta)
-
-			findings = append(findings, Finding{
-				Type:     TypeChangepoint,
-				Severity: severity,
-				Title:    fmt.Sprintf("Performance %s in job %q", direction, jk.Job),
-				Description: fmt.Sprintf("%.0f%% change at %s (commit %s), before: %s, after: %s (p=%.4f)",
-					pctChange,
-					d.Run.CreatedAt.Format("2006-01-02"),
-					d.Run.HeadSHA[:min(8, len(d.Run.HeadSHA))],
-					(time.Duration(beforeMean * float64(time.Second))).Round(time.Second),
-					(time.Duration(afterMean * float64(time.Second))).Round(time.Second),
-					pValue),
-				Detail: ChangePointDetail{
-					WorkflowName:   wfName,
-					JobName:        jk.Job,
-					ChangeIdx:      cp.Index,
-					BeforeMean:     Duration(beforeMean * float64(time.Second)),
-					AfterMean:      Duration(afterMean * float64(time.Second)),
-					PriorLevel:     Duration(stats.Median(js.Durations[:cp.Index]) * float64(time.Second)),
-					CurrentLevel:   Duration(currentLevel * float64(time.Second)),
-					PctChange:      pctChange,
-					Direction:      direction,
-					PValue:         pValue,
-					CommitSHA:      d.Run.HeadSHA,
-					Date:           d.Run.CreatedAt,
-					PostChangeRuns: postChangeRuns,
-					PostChangeCV:   postChangeCV,
-					Persistence:    persistence,
-					OverlapRatio:   overlapRatio,
-				},
-			})
+		direction := DirectionSlowdown
+		if pctChange < 0 {
+			direction = DirectionSpeedup
 		}
+
+		// Persistence: how many runs after the change, how stable, did it revert?
+		postSegment := after
+		postChangeRuns := len(postSegment)
+		postChangeCV := coefficientOfVariation(postSegment)
+		persistence := classifyPersistence(postChangeRuns, minSeg, cps, cpIdx)
+
+		// Overlap ratio: what fraction of after-points fall within the
+		// before-segment's IQR? High overlap suggests the "shift" is
+		// driven by a few outliers, not a genuine level change.
+		overlapRatio := computeOverlapRatio(before, after)
+
+		absDelta := math.Abs(afterMean - beforeMean)
+		severity := classifyChangePoint(pValue, pctChange, absDelta)
+
+		findings = append(findings, Finding{
+			Type:     findingType,
+			Severity: severity,
+			Title:    s.title(direction),
+			Description: fmt.Sprintf("%.0f%% change at %s (commit %s), before: %s, after: %s (p=%.4f)",
+				pctChange,
+				run.CreatedAt.Format("2006-01-02"),
+				run.HeadSHA[:min(8, len(run.HeadSHA))],
+				(time.Duration(beforeMean * float64(time.Second))).Round(time.Second),
+				(time.Duration(afterMean * float64(time.Second))).Round(time.Second),
+				pValue),
+			Detail: ChangePointDetail{
+				WorkflowName:   wfName,
+				JobName:        s.job,
+				StepName:       s.step,
+				ChangeIdx:      cp.Index,
+				BeforeMean:     Duration(beforeMean * float64(time.Second)),
+				AfterMean:      Duration(afterMean * float64(time.Second)),
+				PriorLevel:     Duration(stats.Median(s.durations[:cp.Index]) * float64(time.Second)),
+				CurrentLevel:   Duration(currentLevel * float64(time.Second)),
+				PctChange:      pctChange,
+				Direction:      direction,
+				PValue:         pValue,
+				CommitSHA:      run.HeadSHA,
+				Date:           run.CreatedAt,
+				PostChangeRuns: postChangeRuns,
+				PostChangeCV:   postChangeCV,
+				Persistence:    persistence,
+				OverlapRatio:   overlapRatio,
+			},
+		})
 	}
 
-	return findings, nil
+	return findings
 }
 
 // seededRNG returns an RNG deterministically derived from the change point's

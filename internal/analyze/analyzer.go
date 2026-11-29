@@ -116,12 +116,13 @@ const (
 
 // Finding type identifiers.
 const (
-	TypeSummary     = "summary"
-	TypeSteps       = "steps"
-	TypeOutlier     = "outlier"
-	TypeChangepoint = "changepoint"
-	TypeFailure     = "failure"
-	TypeCost        = "cost"
+	TypeSummary         = "summary"
+	TypeSteps           = "steps"
+	TypeOutlier         = "outlier"
+	TypeChangepoint     = "changepoint"
+	TypeStepChangepoint = "step_changepoint"
+	TypeFailure         = "failure"
+	TypeCost            = "cost"
 )
 
 // AllTypes lists every finding type. New types must be added here — the
