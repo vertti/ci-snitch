@@ -67,16 +67,22 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 	}
 }
 
-// mdWriteChangepoints mirrors the table format's verbosity contract: minor
-// (info-severity) change points are hidden behind -v but counted, so a quiet
-// report still says what it is not showing.
+// mdWriteChangepoints lists the shifts that still stand, as the table does;
+// what it leaves out (oscillating, minor, reverted) is counted.
 func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) {
 	var notable, minor []analyze.Finding
+	oscillating := 0
+	oscillatingJobs := make(map[string]struct{})
 	for _, f := range findings {
-		if f.Severity != analyze.SeverityInfo {
-			notable = append(notable, f)
-		} else {
+		d, _ := f.Detail.(analyze.ChangePointDetail)
+		switch {
+		case d.Category == analyze.CategoryOscillating:
+			oscillating++
+			oscillatingJobs[jobLabel(d.WorkflowName, d.JobName)] = struct{}{}
+		case f.Severity == analyze.SeverityInfo, d.Category == analyze.CategoryMinor, d.Category == analyze.CategoryReverted:
 			minor = append(minor, f)
+		default:
+			notable = append(notable, f)
 		}
 	}
 	if verbose {
@@ -106,12 +112,16 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 		}
 		_, _ = fmt.Fprintln(w)
 	}
+	if oscillating > 0 {
+		_, _ = fmt.Fprintf(w, "_%d change points on %d oscillating jobs left out: too volatile for change detection._\n\n",
+			oscillating, len(oscillatingJobs))
+	}
 	if len(minor) > 0 {
 		plural := "s"
 		if len(minor) == 1 {
 			plural = ""
 		}
-		_, _ = fmt.Fprintf(w, "_%d minor change point%s hidden — use -v to include them._\n\n", len(minor), plural)
+		_, _ = fmt.Fprintf(w, "_%d minor or reverted change point%s hidden — use -v to include them._\n\n", len(minor), plural)
 	}
 }
 

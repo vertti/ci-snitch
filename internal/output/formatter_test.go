@@ -170,7 +170,7 @@ func TestMarkdown_VerboseShowsMinorChangepoints(t *testing.T) {
 	var quiet bytes.Buffer
 	require.NoError(t, MarkdownFormatter{}.Format(&quiet, result))
 	assert.NotContains(t, quiet.String(), "tiny-job")
-	assert.Contains(t, quiet.String(), "1 minor change point", "hidden findings should be counted, not invisible")
+	assert.Contains(t, quiet.String(), "1 minor or reverted change point", "hidden findings should be counted, not invisible")
 }
 
 func TestMarkdownFormatter(t *testing.T) {
@@ -642,15 +642,15 @@ func TestTableFormatter_OscillatingJobs(t *testing.T) {
 	result := analyze.AnalysisResult{
 		Findings: []analyze.Finding{
 			{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
-				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating,
+				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating, CurrentLevel: dur(8 * time.Minute),
 				BeforeMean: dur(5 * time.Minute), AfterMean: dur(7 * time.Minute),
 			}},
 			{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
-				JobName: "test", Direction: analyze.DirectionSpeedup, Category: analyze.CategoryOscillating,
+				JobName: "test", Direction: analyze.DirectionSpeedup, Category: analyze.CategoryOscillating, CurrentLevel: dur(8 * time.Minute),
 				BeforeMean: dur(7 * time.Minute), AfterMean: dur(5 * time.Minute),
 			}},
 			{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
-				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating,
+				JobName: "test", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryOscillating, CurrentLevel: dur(8 * time.Minute),
 				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute),
 			}},
 		},
@@ -670,9 +670,10 @@ func TestTableFormatter_OscillatingJobs(t *testing.T) {
 
 func TestTableFormatter_OscillatingJobsWithTheSameNameStayPerWorkflow(t *testing.T) {
 	shift := func(workflow string, before, after time.Duration) analyze.Finding {
+		now := map[string]time.Duration{"CI": 8 * time.Minute, "Release": 12 * time.Minute}[workflow]
 		return analyze.Finding{Type: analyze.TypeChangepoint, Severity: analyze.SeverityWarning, Detail: analyze.ChangePointDetail{
 			WorkflowName: workflow, JobName: "build", Category: analyze.CategoryOscillating,
-			BeforeMean: dur(before), AfterMean: dur(after),
+			BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(now),
 		}}
 	}
 	result := analyze.AnalysisResult{
@@ -1003,4 +1004,124 @@ func TestLLMFormatter_SuggestionsNameTheWorkflowOfAJob(t *testing.T) {
 
 	assert.Contains(t, buf.String(), `that affected "Release / build"?`)
 	assert.Contains(t, buf.String(), `"Release / build" has 5 outliers`)
+}
+
+func regressionAndRevertedShift() *analyze.AnalysisResult {
+	shift := func(job, category string) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: job, Direction: analyze.DirectionSlowdown, Category: category,
+				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute), PctChange: 60, PValue: 0.001,
+				Persistence: analyze.PersistencePersistent, PostChangeRuns: 20, CommitSHA: "aabbccdd11223344",
+			},
+		}
+	}
+	return &analyze.AnalysisResult{
+		Findings: []analyze.Finding{shift("still-slow", analyze.CategoryRegression), shift("back-to-normal", analyze.CategoryReverted)},
+		Meta:     analyze.ResultMeta{TotalRuns: 100},
+	}
+}
+
+func TestTableAndMarkdown_HideRevertedShiftsUnlessVerbose(t *testing.T) {
+	pal := plainPalette()
+	for name, formatters := range map[string][2]Formatter{
+		"table":    {TableFormatter{pal: &pal}, TableFormatter{pal: &pal, Verbose: true}},
+		"markdown": {MarkdownFormatter{}, MarkdownFormatter{Verbose: true}},
+	} {
+		var quiet, verbose bytes.Buffer
+		require.NoError(t, formatters[0].Format(&quiet, regressionAndRevertedShift()), name)
+		require.NoError(t, formatters[1].Format(&verbose, regressionAndRevertedShift()), name)
+
+		assert.Contains(t, quiet.String(), "still-slow", name)
+		assert.NotContains(t, quiet.String(), "back-to-normal", name)
+		assert.Regexp(t, `1 minor or reverted change point`, quiet.String(), name)
+		assert.Contains(t, verbose.String(), "back-to-normal", name)
+	}
+}
+
+func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *testing.T) {
+	shift := func(job, category string, pct float64) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: job, Direction: analyze.DirectionSlowdown, Category: category,
+				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute), PctChange: pct, PValue: 0.001,
+				Persistence: analyze.PersistencePersistent, PostChangeRuns: 20, CommitSHA: "aabbccdd11223344",
+			},
+		}
+	}
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{
+			shift("still-slow", analyze.CategoryRegression, 60),
+			shift("bouncy", analyze.CategoryOscillating, 41),
+			shift("bouncy", analyze.CategoryOscillating, 42),
+			shift("bouncy", analyze.CategoryOscillating, 43),
+			shift("jumpy", analyze.CategoryOscillating, 44),
+			shift("folded", analyze.CategoryMinor, 45),
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
+	out := buf.String()
+
+	assert.Contains(t, out, "## Performance Changes (1)")
+	assert.Contains(t, out, "still-slow")
+	assert.NotContains(t, out, "+41%")
+	assert.NotContains(t, out, "+45%")
+	assert.Contains(t, out, "4 change points on 2 oscillating jobs left out")
+	assert.Contains(t, out, "1 minor or reverted change point hidden")
+}
+
+func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *testing.T) {
+	shift := func(before, after time.Duration) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
+				BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(133 * time.Second),
+			},
+		}
+	}
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{
+			shift(93*time.Second, 150*time.Second),
+			shift(150*time.Second, 100*time.Second),
+			shift(100*time.Second, 133*time.Second),
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, result))
+
+	assert.Contains(t, buf.String(), "## Oscillating Jobs")
+	assert.Contains(t, buf.String(), "- CI / bouncy: 3 shifts, was 1m33s, now 2m13s (trending up)")
+}
+
+func TestLLMFormatter_NoOscillatingSectionWithoutOscillatingJobs(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
+
+	assert.NotContains(t, buf.String(), "Oscillating Jobs")
+}
+
+func TestOscillatingJobs_StartAndEndFollowTheSeriesNotTheListingOrder(t *testing.T) {
+	shift := func(idx int, before, after time.Duration) analyze.Finding {
+		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
+			WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
+			ChangeIdx: idx, BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(133 * time.Second),
+		}}
+	}
+
+	jobs := oscillatingJobs([]analyze.Finding{
+		shift(25, 150*time.Second, 100*time.Second),
+		shift(10, 93*time.Second, 150*time.Second),
+	})
+
+	require.Len(t, jobs, 1)
+	assert.Equal(t, dur(93*time.Second), jobs[0].was)
+	assert.Equal(t, dur(133*time.Second), jobs[0].now, "the level at the end of the window, which a later minor change point can set")
 }

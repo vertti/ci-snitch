@@ -574,7 +574,7 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		switch d.Category {
 		case analyze.CategoryOscillating:
 			oscillating = append(oscillating, f)
-		case analyze.CategoryMinor:
+		case analyze.CategoryMinor, analyze.CategoryReverted:
 			minor = append(minor, f)
 		default: // regression, speedup
 			actionable = append(actionable, f)
@@ -593,55 +593,31 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 
 	switch {
 	case verbose && len(minor) > 0:
-		_, _ = fmt.Fprintf(w, "%s── Change Points (minor, %d) ──%s\n", p.dim, len(minor), p.reset)
+		_, _ = fmt.Fprintf(w, "%s── Change Points (minor or reverted, %d) ──%s\n", p.dim, len(minor), p.reset)
 		p.writeChangePointRows(w, minor)
 		_, _ = fmt.Fprintln(w)
 	case len(minor) > 0:
-		_, _ = fmt.Fprintf(w, "  %s(%d minor change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
+		_, _ = fmt.Fprintf(w, "  %s(%d minor or reverted change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
 	}
 
 }
 
 // writeOscillatingJobs summarizes jobs with 3+ change points — these are volatile, not changing.
 func (p *palette) writeOscillatingJobs(w io.Writer, findings []analyze.Finding) {
-	type wfJob struct{ workflow, job string }
-	type jobSummary struct {
-		name     string
-		count    int
-		current  analyze.Duration // after-mean of the latest change point
-		earliest analyze.Duration // before-mean of the first change point
-	}
-	byJob := make(map[wfJob]*jobSummary)
-	var summaries []*jobSummary
-
-	for _, f := range findings {
-		d, _ := f.Detail.(analyze.ChangePointDetail)
-		key := wfJob{d.WorkflowName, d.JobName}
-		s := byJob[key]
-		if s == nil {
-			s = &jobSummary{name: d.JobName, earliest: d.BeforeMean}
-			if d.WorkflowName != "" {
-				s.name = d.WorkflowName + " / " + d.JobName
-			}
-			byJob[key] = s
-			summaries = append(summaries, s)
-		}
-		s.count++
-		s.current = d.AfterMean
-	}
-
-	_, _ = fmt.Fprintf(w, "%s── Oscillating Jobs (%d jobs, too volatile for reliable change detection) ──%s\n", p.dim, len(summaries), p.reset)
-	for _, s := range summaries {
+	jobs := oscillatingJobs(findings)
+	_, _ = fmt.Fprintf(w, "%s── Oscillating Jobs (%d jobs, too volatile for reliable change detection) ──%s\n", p.dim, len(jobs), p.reset)
+	for _, j := range jobs {
 		icon := p.yellow + "~" + p.reset
-		trend := p.dim + "stable" + p.reset
-		if s.current > s.earliest+s.earliest/10 {
-			trend = p.red + "trending up" + p.reset
-		} else if s.current < s.earliest-s.earliest/10 {
-			trend = p.green + "trending down" + p.reset
+		color := p.dim
+		switch j.trend() {
+		case "trending up":
+			color = p.red
+		case "trending down":
+			color = p.green
 		}
 		_, _ = fmt.Fprintf(w, "  %s %s  %s%d shifts%s, was %s now %s (%s)\n",
-			icon, s.name, p.dim, s.count, p.reset,
-			fmtDur(s.earliest), fmtDur(s.current), trend)
+			icon, j.name, p.dim, j.shifts, p.reset,
+			fmtDur(j.was), fmtDur(j.now), color+j.trend()+p.reset)
 	}
 	_, _ = fmt.Fprintln(w)
 }

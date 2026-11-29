@@ -38,9 +38,9 @@ func postProcess(findings []Finding) []Finding {
 //   - oscillating: job has 3+ notable change points that reverse direction at
 //     least twice (too volatile); a job that only keeps getting slower is not
 //   - regression: a (workflow, job)'s slowdowns that still hold, folded into one
-//   - reverted: slowdown that left no lasting effect: the job ends the window
+//   - reverted: shift that left no lasting effect: the job ends the window
 //     about where it was before it
-//   - speedup: improvements
+//   - speedup: improvements that still hold
 //   - minor: severity=info
 //
 // Jobs routinely share names across workflows ("build", "test"), so both
@@ -110,10 +110,10 @@ func categorizeChangePoints(findings []Finding) []Finding {
 			// >50% of after-points fall within the before-segment's IQR.
 			// The "shift" is likely driven by outliers, not a level change.
 			d.Category = CategoryMinor
+		case !lasting(&d):
+			d.Category = CategoryReverted
 		case d.Direction == DirectionSpeedup:
 			d.Category = CategorySpeedup
-		case !stillSlower(&d):
-			d.Category = CategoryReverted
 		default:
 			d.Category = CategoryRegression
 		}
@@ -132,13 +132,18 @@ func categorizeChangePoints(findings []Finding) []Finding {
 	return result
 }
 
-// stillSlower reports whether the job ends the window notably above its level
-// over every run before the slowdown, with at least half of the slowdown left.
-// One that was undone, or that only returned the job from a short faster
-// spell, leaves it where it was.
-func stillSlower(d *ChangePointDetail) bool {
-	remains := time.Duration(d.CurrentLevel - d.PriorLevel).Seconds()
-	step := time.Duration(d.AfterMean - d.BeforeMean).Seconds()
+// lasting reports whether the job ends the window notably past its level over
+// every run before the shift, in the shift's direction, with at least half of
+// what the shift put past that level left. A shift that was undone, or that
+// only returned the job from a short spell at another level, leaves it where
+// it was.
+func lasting(d *ChangePointDetail) bool {
+	sign := 1.0
+	if d.Direction == DirectionSpeedup {
+		sign = -1
+	}
+	remains := sign * time.Duration(d.CurrentLevel-d.PriorLevel).Seconds()
+	step := sign * time.Duration(d.AfterMean-d.PriorLevel).Seconds()
 	return remains >= minAbsDeltaSeconds &&
 		remains/time.Duration(d.PriorLevel).Seconds()*100 >= meaningfulEffectPct &&
 		remains >= step/2
