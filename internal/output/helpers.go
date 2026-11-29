@@ -191,3 +191,14 @@ func writeStepTotalsMD(w io.Writer, totals []analyze.StepTotal) {
 			escMD(totals[i].Name), fmtDur(totals[i].Total), totals[i].PctOfJobTime, stepSpread(&totals[i]))
 	}
 }
+
+// jobLabel names a job with its workflow: job names repeat across workflows.
+func jobLabel(workflow, job string) string {
+	switch {
+	case job == "":
+		return workflow
+	case workflow == "":
+		return job
+	}
+	return workflow + " / " + job
+}

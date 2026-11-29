@@ -100,7 +100,7 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 				span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
 			}
 			_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (p=%.4f, %s, %d runs after%s)\n",
-				icon, d.PctChange, d.JobName, truncSHA(d.CommitSHA),
+				icon, d.PctChange, jobLabel(d.WorkflowName, d.JobName), truncSHA(d.CommitSHA),
 				fmtDur(d.BeforeMean), fmtDur(d.AfterMean), d.PValue,
 				d.Persistence, d.PostChangeRuns, span)
 		}

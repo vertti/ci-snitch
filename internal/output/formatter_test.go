@@ -910,17 +910,17 @@ func TestLLMFormatter_OutlierSuggestionsRankByTimeLostAndCutTheTail(t *testing.T
 	require.NoError(t, LLMFormatter{}.Format(&buf, result))
 	out := buf.String()
 
-	order := []string{`"deploy" has 5 outliers`, `"e2e" has 13 outliers`, `"build" has 8 outliers`, `"unit" has 9 outliers`, `"scan" has 6 outliers`}
+	order := []string{`"CI / deploy" has 5 outliers`, `"CI / e2e" has 13 outliers`, `"CI / build" has 8 outliers`, `"CI / unit" has 9 outliers`, `"CI / scan" has 6 outliers`}
 	last := -1
 	for _, want := range order {
 		at := strings.Index(out, want)
 		require.Greater(t, at, last, "%s is missing or out of order", want)
 		last = at
 	}
-	assert.Contains(t, out, `"deploy" has 5 outliers, 3h0m over the median in total (worst 1h0m)`)
-	assert.NotContains(t, out, `"lint" has`)
-	assert.NotContains(t, out, `"docs" has`)
-	assert.NotContains(t, out, `"rare" has`)
+	assert.Contains(t, out, `"CI / deploy" has 5 outliers, 3h0m over the median in total (worst 1h0m)`)
+	assert.NotContains(t, out, `"CI / lint" has`)
+	assert.NotContains(t, out, `"CI / docs" has`)
+	assert.NotContains(t, out, `"CI / rare" has`)
 	assert.Contains(t, out, "2 more have recurring outliers, 2m40s over their medians in total")
 }
 
@@ -955,4 +955,52 @@ func TestFormatters_OmitStepTotalsWhenThereAreNone(t *testing.T) {
 	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
 
 	assert.NotContains(t, buf.String(), "Step Totals")
+}
+
+func sameJobNameInTwoWorkflows() *analyze.AnalysisResult {
+	var findings []analyze.Finding
+	for _, wf := range []string{"CI", "Release"} {
+		findings = append(findings,
+			analyze.Finding{
+				Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical, Title: "Performance slowdown in job \"build\"",
+				Detail: analyze.ChangePointDetail{
+					WorkflowName: wf, JobName: "build", Direction: analyze.DirectionSlowdown,
+					Category: analyze.CategoryRegression, Persistence: analyze.PersistencePersistent,
+					BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute), PctChange: 60,
+					PValue: 0.001, PostChangeRuns: 20, CommitSHA: "aabbccdd11223344",
+					Date: time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC),
+				},
+			},
+			analyze.Finding{
+				Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning, Title: "Outliers in " + wf + " / build",
+				Detail: analyze.OutlierGroupDetail{
+					WorkflowName: wf, JobName: "build", Count: 5, ExcessTotal: dur(20 * time.Minute),
+					WorstDuration: dur(15 * time.Minute), WorstPercentile: 99, MaxSeverity: analyze.SeverityWarning,
+				},
+			})
+	}
+	return &analyze.AnalysisResult{Findings: findings, Meta: analyze.ResultMeta{TotalRuns: 100}}
+}
+
+func TestFormatters_NameTheWorkflowOfAJobWithAChangePoint(t *testing.T) {
+	pal := plainPalette()
+	for name, f := range map[string]Formatter{
+		"llm":      LLMFormatter{},
+		"markdown": MarkdownFormatter{},
+		"table":    TableFormatter{pal: &pal},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, f.Format(&buf, sameJobNameInTwoWorkflows()), name)
+
+		assert.Regexp(t, `(▲|REGRESSION)\W+(\+60%\W+in\W+)?CI / build`, buf.String(), name)
+		assert.Regexp(t, `(▲|REGRESSION)\W+(\+60%\W+in\W+)?Release / build`, buf.String(), name)
+	}
+}
+
+func TestLLMFormatter_SuggestionsNameTheWorkflowOfAJob(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, sameJobNameInTwoWorkflows()))
+
+	assert.Contains(t, buf.String(), `that affected "Release / build"?`)
+	assert.Contains(t, buf.String(), `"Release / build" has 5 outliers`)
 }

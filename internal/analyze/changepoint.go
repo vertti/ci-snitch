@@ -16,8 +16,10 @@ type ChangePointDetail struct {
 	WorkflowName   string    `json:"workflow_name"`
 	JobName        string    `json:"job_name"`
 	ChangeIdx      int       `json:"change_idx"`
-	BeforeMean     Duration  `json:"before_mean"` // median of the segment before the change
-	AfterMean      Duration  `json:"after_mean"`  // median of the segment after it
+	BeforeMean     Duration  `json:"before_mean"`   // median of the segment before the change
+	AfterMean      Duration  `json:"after_mean"`    // median of the segment after it
+	PriorLevel     Duration  `json:"prior_level"`   // median of every run before the change
+	CurrentLevel   Duration  `json:"current_level"` // median of the runs after the job's last change
 	PctChange      float64   `json:"pct_change"`
 	Direction      string    `json:"direction"`
 	PValue         float64   `json:"p_value"`
@@ -98,6 +100,10 @@ func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]
 		// minSeg shifted values is a level CUSUM must see, so it stays.
 		clamped := stats.ClampOutliers(js.Durations, 4.0, minSeg)
 		cps := stats.CUSUMDetect(clamped, threshold, minSeg)
+		var currentLevel float64
+		if len(cps) > 0 {
+			currentLevel = stats.Median(js.Durations[cps[len(cps)-1].Index:])
+		}
 		for cpIdx, cp := range cps {
 			// The run where the change surfaced, for commit/date context
 			d := ac.Details[js.Refs[cp.Index].DetailIdx]
@@ -171,6 +177,8 @@ func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]
 					ChangeIdx:      cp.Index,
 					BeforeMean:     Duration(beforeMean * float64(time.Second)),
 					AfterMean:      Duration(afterMean * float64(time.Second)),
+					PriorLevel:     Duration(stats.Median(js.Durations[:cp.Index]) * float64(time.Second)),
+					CurrentLevel:   Duration(currentLevel * float64(time.Second)),
 					PctChange:      pctChange,
 					Direction:      direction,
 					PValue:         pValue,

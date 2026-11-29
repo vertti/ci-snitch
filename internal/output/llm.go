@@ -108,7 +108,7 @@ func llmWritePriorityRegressions(w io.Writer, changepoints []analyze.Finding) (w
 			where = fmt.Sprintf("over %d slowdowns, the largest at commit", d.Slowdowns)
 		}
 		_, _ = fmt.Fprintf(w, "- **[REGRESSION]** %s: %+.0f%% (%s -> %s) %s `%s` on %s",
-			d.JobName, d.PctChange,
+			jobLabel(d.WorkflowName, d.JobName), d.PctChange,
 			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 			where, truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"))
 		if d.Persistence == analyze.PersistencePersistent {
@@ -474,7 +474,7 @@ func suggestFromChangepoints(findings []analyze.Finding) []string {
 				d.CommitFilesChanged, d.CommitAdditions, d.CommitDeletions)
 		}
 		s = append(s, fmt.Sprintf("What changed in commit %#q (%s) that affected %q?%s",
-			truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"), d.JobName, hint))
+			truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"), jobLabel(d.WorkflowName, d.JobName), hint))
 	}
 	return s
 }
@@ -512,10 +512,7 @@ func suggestFromOutliers(findings []analyze.Finding, volatileSteps map[wfJobKey]
 			tail += d.ExcessTotal
 			continue
 		}
-		subject := d.WorkflowName
-		if d.JobName != "" {
-			subject = d.JobName
-		}
+		subject := jobLabel(d.WorkflowName, d.JobName)
 		hint := "check for resource contention or flaky infrastructure"
 		if vs, ok := volatileSteps[wfJobKey{d.WorkflowName, d.JobName}]; ok {
 			hint = fmt.Sprintf("step %q is %.1fx volatile and likely the cause", vs.name, vs.volatility)
