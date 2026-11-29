@@ -263,9 +263,10 @@ func TestPostProcess_RevertedSlowdownIsNotAnActiveRegression(t *testing.T) {
 		{Type: TypeChangepoint, Severity: SeverityCritical, Detail: ChangePointDetail{
 			WorkflowName: "CI", JobName: "build", Direction: DirectionSpeedup,
 			Persistence: PersistencePersistent, PctChange: -37,
+			PriorLevel: Duration(5 * time.Minute), CurrentLevel: Duration(5 * time.Minute),
 		}},
 	})
-	assert.Equal(t, []string{CategoryReverted, CategorySpeedup}, changePointCategories(result))
+	assert.Equal(t, []string{CategoryReverted, CategoryReverted}, changePointCategories(result))
 }
 
 func TestEngine_SlowdownThatWasRevertedLeavesNoRegression(t *testing.T) {
