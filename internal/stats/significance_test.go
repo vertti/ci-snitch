@@ -3,9 +3,11 @@ package stats
 import (
 	"math"
 	"math/rand/v2"
+	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Tie/discreteness hygiene for the three p-value regimes.
@@ -159,4 +161,98 @@ func TestMannWhitneyU_LargeSampleUsesApproximation(t *testing.T) {
 
 	_, p := MannWhitneyU(sample1, sample2)
 	assert.Less(t, p, 0.001, "large clearly different samples should be very significant")
+}
+
+func seeded(seed1, seed2 uint64) *rand.Rand {
+	return rand.New(rand.NewPCG(seed1, seed2)) //nolint:gosec // deterministic test seeding, not crypto
+}
+
+// referencePermutationPValue is the permutation test as first written: it
+// shuffles the values and ranks them again for every permutation.
+func referencePermutationPValue(sample1, sample2 []float64, observedU float64, rng *rand.Rand) float64 {
+	n1 := len(sample1)
+	combined := make([]float64, 0, n1+len(sample2))
+	combined = append(combined, sample1...)
+	combined = append(combined, sample2...)
+
+	count := 0
+	for range permutationReps {
+		rng.Shuffle(len(combined), func(i, j int) {
+			combined[i], combined[j] = combined[j], combined[i]
+		})
+		if referenceU(combined[:n1], combined[n1:]) <= observedU {
+			count++
+		}
+	}
+	return float64(count+1) / float64(permutationReps+1)
+}
+
+func referenceU(sample1, sample2 []float64) float64 {
+	type ranked struct {
+		value float64
+		group int
+		rank  float64
+	}
+	combined := make([]ranked, 0, len(sample1)+len(sample2))
+	for _, v := range sample1 {
+		combined = append(combined, ranked{value: v, group: 0})
+	}
+	for _, v := range sample2 {
+		combined = append(combined, ranked{value: v, group: 1})
+	}
+	sort.Slice(combined, func(i, j int) bool { return combined[i].value < combined[j].value })
+	for i := 0; i < len(combined); {
+		j := i + 1
+		for j < len(combined) && combined[j].value == combined[i].value {
+			j++
+		}
+		for k := i; k < j; k++ {
+			combined[k].rank = float64(i+j+1) / 2.0
+		}
+		i = j
+	}
+	r1 := 0.0
+	for _, r := range combined {
+		if r.group == 0 {
+			r1 += r.rank
+		}
+	}
+	fn1, fn2 := float64(len(sample1)), float64(len(sample2))
+	u1 := r1 - fn1*(fn1+1)/2
+	return math.Min(u1, fn1*fn2-u1)
+}
+
+func tiedSamples(rng *rand.Rand, n1, n2 int) (sample1, sample2 []float64) {
+	for range n1 {
+		sample1 = append(sample1, float64(60+rng.IntN(8)))
+	}
+	for range n2 {
+		sample2 = append(sample2, float64(62+rng.IntN(8)))
+	}
+	return sample1, sample2
+}
+
+func TestPermutationPValue_MatchesRankingEveryPermutationAfresh(t *testing.T) {
+	sizes := seeded(7, 7)
+	for seed := range uint64(12) {
+		sample1, sample2 := tiedSamples(sizes, 5+sizes.IntN(16), 16+sizes.IntN(200))
+		if seed%2 == 1 {
+			sample1, sample2 = sample2, sample1
+		}
+		u := computeU(sample1, sample2)
+		require.InDelta(t, referenceU(sample1, sample2), u, 0)
+
+		want := referencePermutationPValue(sample1, sample2, u, seeded(seed, 1))
+		got := permutationPValue(sample1, sample2, u, seeded(seed, 1))
+
+		require.InDelta(t, want, got, 0, "seed %d, n1=%d n2=%d", seed, len(sample1), len(sample2))
+	}
+}
+
+func BenchmarkPermutationPValue(b *testing.B) {
+	sample1, sample2 := tiedSamples(seeded(1, 1), 15, 200)
+	u := computeU(sample1, sample2)
+	for b.Loop() {
+		permutationPValue(sample1, sample2, u, seeded(1, 1))
+	}
 }
