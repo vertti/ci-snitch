@@ -170,7 +170,7 @@ func TestMarkdown_VerboseShowsMinorChangepoints(t *testing.T) {
 	var quiet bytes.Buffer
 	require.NoError(t, MarkdownFormatter{}.Format(&quiet, result))
 	assert.NotContains(t, quiet.String(), "tiny-job")
-	assert.Contains(t, quiet.String(), "1 minor change point", "hidden findings should be counted, not invisible")
+	assert.Contains(t, quiet.String(), "1 minor or reverted change point", "hidden findings should be counted, not invisible")
 }
 
 func TestMarkdownFormatter(t *testing.T) {
@@ -966,4 +966,38 @@ func TestLLMFormatter_SuggestionsNameTheWorkflowOfAJob(t *testing.T) {
 
 	assert.Contains(t, buf.String(), `that affected "Release / build"?`)
 	assert.Contains(t, buf.String(), `"Release / build" has 5 outliers`)
+}
+
+func regressionAndRevertedShift() *analyze.AnalysisResult {
+	shift := func(job, category string) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: job, Direction: analyze.DirectionSlowdown, Category: category,
+				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute), PctChange: 60, PValue: 0.001,
+				Persistence: analyze.PersistencePersistent, PostChangeRuns: 20, CommitSHA: "aabbccdd11223344",
+			},
+		}
+	}
+	return &analyze.AnalysisResult{
+		Findings: []analyze.Finding{shift("still-slow", analyze.CategoryRegression), shift("back-to-normal", analyze.CategoryReverted)},
+		Meta:     analyze.ResultMeta{TotalRuns: 100},
+	}
+}
+
+func TestTableAndMarkdown_HideRevertedShiftsUnlessVerbose(t *testing.T) {
+	pal := plainPalette()
+	for name, formatters := range map[string][2]Formatter{
+		"table":    {TableFormatter{pal: &pal}, TableFormatter{pal: &pal, Verbose: true}},
+		"markdown": {MarkdownFormatter{}, MarkdownFormatter{Verbose: true}},
+	} {
+		var quiet, verbose bytes.Buffer
+		require.NoError(t, formatters[0].Format(&quiet, regressionAndRevertedShift()), name)
+		require.NoError(t, formatters[1].Format(&verbose, regressionAndRevertedShift()), name)
+
+		assert.Contains(t, quiet.String(), "still-slow", name)
+		assert.NotContains(t, quiet.String(), "back-to-normal", name)
+		assert.Regexp(t, `1 minor or reverted change point`, quiet.String(), name)
+		assert.Contains(t, verbose.String(), "back-to-normal", name)
+	}
 }

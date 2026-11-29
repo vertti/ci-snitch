@@ -559,7 +559,7 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		switch d.Category {
 		case analyze.CategoryOscillating:
 			oscillating = append(oscillating, f)
-		case analyze.CategoryMinor:
+		case analyze.CategoryMinor, analyze.CategoryReverted:
 			minor = append(minor, f)
 		default: // regression, speedup
 			actionable = append(actionable, f)
@@ -578,11 +578,11 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 
 	switch {
 	case verbose && len(minor) > 0:
-		_, _ = fmt.Fprintf(w, "%s── Change Points (minor, %d) ──%s\n", p.dim, len(minor), p.reset)
+		_, _ = fmt.Fprintf(w, "%s── Change Points (minor or reverted, %d) ──%s\n", p.dim, len(minor), p.reset)
 		p.writeChangePointRows(w, minor)
 		_, _ = fmt.Fprintln(w)
 	case len(minor) > 0:
-		_, _ = fmt.Fprintf(w, "  %s(%d minor change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
+		_, _ = fmt.Fprintf(w, "  %s(%d minor or reverted change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
 	}
 
 }
