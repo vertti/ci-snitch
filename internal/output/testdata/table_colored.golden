@@ -6,6 +6,10 @@
 [2m  |-[0m build  50 runs  median 3m  p95 4m  min 2m  max 6m
 [2m  `-[0m test   50 runs  median 2m  p95 3m  min 1m  max 4m
 
+[2m── Step Totals (all workflows, jobs and conclusions) ──[0m
+  docker build  2h5m  50.0%  50 runs, 1 job, 1 workflow
+  Checkout      4m    1.6%   150 runs, 3 jobs, 2 workflows
+
 [2m── Step Breakdown (top 1 jobs) ──[0m
   [1mCI[0m [2m/ build[0m
     docker build  median 2m   p95 4m   [2m66% of job[0m [33m[3.8x][0m

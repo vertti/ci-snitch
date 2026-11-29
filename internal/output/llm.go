@@ -40,6 +40,10 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	llmWriteSummaryTable(w, g.Summaries)
 	llmWritePipelines(w, g.Pipelines)
 	llmWriteRunners(w, g.Runners)
+	if len(result.StepTotals) > 0 {
+		_, _ = fmt.Fprintln(w)
+		writeStepTotalsMD(w, result.StepTotals)
+	}
 	llmWriteSteps(w, g.Steps)
 
 	suggestions := buildSuggestions(g.Changepoints, g.Failures, g.Costs, g.Outliers, g.Steps, g.Pipelines)

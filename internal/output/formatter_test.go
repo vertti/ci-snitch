@@ -246,6 +246,10 @@ func TestCompactResult_FiltersNoise(t *testing.T) {
 
 func richTestResult() *analyze.AnalysisResult {
 	base := testResult()
+	base.StepTotals = []analyze.StepTotal{
+		{Name: "docker build", Total: dur(2*time.Hour + 5*time.Minute), Runs: 50, Jobs: 1, Workflows: 1, PctOfJobTime: 50},
+		{Name: "Checkout", Total: dur(4 * time.Minute), Runs: 150, Jobs: 3, Workflows: 2, PctOfJobTime: 1.6},
+	}
 	base.Findings = append(base.Findings,
 		analyze.Finding{
 			Type: analyze.TypeCost, Severity: analyze.SeverityInfo,
@@ -918,4 +922,37 @@ func TestLLMFormatter_OutlierSuggestionsRankByTimeLostAndCutTheTail(t *testing.T
 	assert.NotContains(t, out, `"docs" has`)
 	assert.NotContains(t, out, `"rare" has`)
 	assert.Contains(t, out, "2 more have recurring outliers, 2m40s over their medians in total")
+}
+
+func stepTotalsResult() *analyze.AnalysisResult {
+	r := testResult()
+	r.StepTotals = []analyze.StepTotal{
+		{Name: "Run tests", Total: dur(36*time.Hour + 12*time.Minute), Runs: 1285, Jobs: 6, Workflows: 2, PctOfJobTime: 14.9},
+		{Name: "Install | deps", Total: dur(12*time.Hour + 48*time.Minute), Runs: 2771, Jobs: 10, Workflows: 4, PctOfJobTime: 5.3},
+	}
+	return r
+}
+
+func TestFormatters_ShowWhereStepTimeGoes(t *testing.T) {
+	pal := plainPalette()
+	for name, f := range map[string]Formatter{
+		"llm":      LLMFormatter{},
+		"markdown": MarkdownFormatter{},
+		"table":    TableFormatter{pal: &pal},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, f.Format(&buf, stepTotalsResult()), name)
+		out := buf.String()
+
+		assert.Contains(t, out, "Step Totals", name)
+		assert.Regexp(t, `Run tests\W+36h12m\W+14\.9%`, out, name)
+		assert.Regexp(t, `1285 runs\W+6 jobs\W+2 workflows`, out, name)
+	}
+}
+
+func TestFormatters_OmitStepTotalsWhenThereAreNone(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
+
+	assert.NotContains(t, buf.String(), "Step Totals")
 }
