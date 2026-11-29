@@ -133,12 +133,12 @@ func categorizeChangePoints(findings []Finding) []Finding {
 }
 
 // stillSlower reports whether the job ends the window notably above its level
-// over every run before the slowdown, with at least half of the slowdown left.
-// One that was undone, or that only returned the job from a short faster
-// spell, leaves it where it was.
+// over every run before the slowdown, with at least half of what the slowdown
+// put on top of that level left. One that was undone, or that only returned
+// the job from a short faster spell, leaves it where it was.
 func stillSlower(d *ChangePointDetail) bool {
 	remains := time.Duration(d.CurrentLevel - d.PriorLevel).Seconds()
-	step := time.Duration(d.AfterMean - d.BeforeMean).Seconds()
+	step := time.Duration(d.AfterMean - d.PriorLevel).Seconds()
 	return remains >= minAbsDeltaSeconds &&
 		remains/time.Duration(d.PriorLevel).Seconds()*100 >= meaningfulEffectPct &&
 		remains >= step/2
