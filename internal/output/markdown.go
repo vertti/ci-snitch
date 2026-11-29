@@ -64,12 +64,13 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 }
 
 // mdWriteChangepoints mirrors the table format's verbosity contract: minor
-// (info-severity) change points are hidden behind -v but counted, so a quiet
-// report still says what it is not showing.
+// (info-severity) and reverted change points are hidden behind -v but counted,
+// so a quiet report still says what it is not showing.
 func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) {
 	var notable, minor []analyze.Finding
 	for _, f := range findings {
-		if f.Severity != analyze.SeverityInfo {
+		d, _ := f.Detail.(analyze.ChangePointDetail)
+		if f.Severity != analyze.SeverityInfo && d.Category != analyze.CategoryReverted {
 			notable = append(notable, f)
 		} else {
 			minor = append(minor, f)
@@ -107,7 +108,7 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 		if len(minor) == 1 {
 			plural = ""
 		}
-		_, _ = fmt.Fprintf(w, "_%d minor change point%s hidden — use -v to include them._\n\n", len(minor), plural)
+		_, _ = fmt.Fprintf(w, "_%d minor or reverted change point%s hidden — use -v to include them._\n\n", len(minor), plural)
 	}
 }
 
