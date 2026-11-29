@@ -1036,3 +1036,36 @@ func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *
 	assert.Contains(t, out, "4 change points on 2 oscillating jobs left out")
 	assert.Contains(t, out, "1 minor or reverted change point hidden")
 }
+
+func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *testing.T) {
+	shift := func(before, after time.Duration) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
+				BeforeMean: dur(before), AfterMean: dur(after),
+			},
+		}
+	}
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{
+			shift(93*time.Second, 150*time.Second),
+			shift(150*time.Second, 100*time.Second),
+			shift(100*time.Second, 133*time.Second),
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, result))
+
+	assert.Contains(t, buf.String(), "## Oscillating Jobs")
+	assert.Contains(t, buf.String(), "- CI / bouncy: 3 shifts, was 1m33s, now 2m13s (trending up)")
+}
+
+func TestLLMFormatter_NoOscillatingSectionWithoutOscillatingJobs(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
+
+	assert.NotContains(t, buf.String(), "Oscillating Jobs")
+}
