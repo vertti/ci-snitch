@@ -564,7 +564,7 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 
 	out := buf.String()
 	assert.Contains(t, out, "Priority Findings")
-	assert.Contains(t, out, "[FLAKY]")
+	assert.Contains(t, out, "[FAILING]")
 	assert.Contains(t, out, "[COST]")
 	assert.Contains(t, out, "Workflow Summaries")
 	assert.Contains(t, out, "Raw Data")
@@ -819,4 +819,48 @@ func TestFormatters_QueueTimeShowsTheTailAndIgnoresRunnerPickup(t *testing.T) {
 	assert.Contains(t, render(TableFormatter{pal: &pal}, 7*time.Second, 27*time.Minute+34*time.Second), "[queue 7s, p95 27m34s]")
 	assert.Contains(t, render(LLMFormatter{}, 7*time.Second, 27*time.Minute+34*time.Second), "| 7s (p95 27m34s) |")
 	assert.Contains(t, render(LLMFormatter{}, 6*time.Second, 38*time.Second), "| 6s |")
+}
+
+func failureResult(kind string, passedOnRetry int) *analyze.AnalysisResult {
+	return &analyze.AnalysisResult{
+		Findings: []analyze.Finding{{
+			Type: analyze.TypeFailure, Severity: analyze.SeverityWarning, Title: "CI",
+			Detail: analyze.FailureDetail{
+				Workflow: "CI", TotalRuns: 100, FailureCount: 10, FailureRate: 0.10, FailureKind: kind,
+				ByConclusion: map[string]int{"failure": 10},
+				RetriedRuns:  14, PassedOnRetry: passedOnRetry, ExtraAttempts: 15,
+			},
+		}},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+}
+
+func TestLLMFormatter_TagsAWorkflowFlakyOnlyWhenTheAnalyzerSaysSo(t *testing.T) {
+	for kind, tag := range map[string]string{
+		analyze.FailureKindFlaky:      "[FLAKY]",
+		analyze.FailureKindSystematic: "[SYSTEMATIC]",
+		analyze.FailureKindMixed:      "[FAILING]",
+		analyze.FailureKindUnknown:    "[FAILING]",
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, LLMFormatter{}.Format(&buf, failureResult(kind, 13)))
+		assert.Contains(t, buf.String(), "- **"+tag+"** CI:", kind)
+	}
+}
+
+func TestFormatters_SayHowManyRetriedRunsThenPassed(t *testing.T) {
+	var llm, table bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&llm, failureResult(analyze.FailureKindMixed, 13)))
+	require.NoError(t, (&TableFormatter{}).Format(&table, failureResult(analyze.FailureKindMixed, 13)))
+
+	assert.Contains(t, llm.String(), "14 retried (13 then passed, +15 extra attempts)")
+	assert.Contains(t, table.String(), "retried: 14 (13 then passed, +15 attempts)")
+}
+
+func TestTableFormatter_TriageRowDoesNotCallFailingWorkflowsFlaky(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, (&TableFormatter{}).Format(&buf, richTestResult()))
+
+	assert.Contains(t, buf.String(), "Failing:")
+	assert.NotContains(t, buf.String(), "Flaky:")
 }

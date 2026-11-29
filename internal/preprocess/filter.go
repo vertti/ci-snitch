@@ -160,6 +160,7 @@ func DeduplicateRetries(details []model.RunDetail) []model.RunDetail {
 type RerunStats struct {
 	UniqueRuns    int     // distinct run IDs
 	RetriedRuns   int     // runs with more than 1 attempt
+	PassedOnRetry int     // retried runs whose last attempt succeeded
 	ExtraAttempts int     // total extra attempts (sum of max_attempt - 1 per retried run)
 	RerunRate     float64 // fraction of unique runs that were retried
 }
@@ -168,31 +169,33 @@ type RerunStats struct {
 // Must be called before DeduplicateRetries.
 // Returns only workflows that had at least one retry.
 func ComputeRerunStats(details []model.RunDetail) map[int64]RerunStats {
-	// Per workflow, track max attempt per run ID.
-	type wfRuns struct {
-		maxAttempt map[int64]int
+	type lastAttempt struct {
+		attempt int
+		passed  bool
 	}
-	byWorkflow := make(map[int64]*wfRuns)
+	byWorkflow := make(map[int64]map[int64]lastAttempt)
 
 	for i := range details {
-		wfID := details[i].Run.WorkflowID
-		if byWorkflow[wfID] == nil {
-			byWorkflow[wfID] = &wfRuns{maxAttempt: make(map[int64]int)}
+		run := &details[i].Run
+		if byWorkflow[run.WorkflowID] == nil {
+			byWorkflow[run.WorkflowID] = make(map[int64]lastAttempt)
 		}
-		wr := byWorkflow[wfID]
-		if details[i].Run.RunAttempt > wr.maxAttempt[details[i].Run.ID] {
-			wr.maxAttempt[details[i].Run.ID] = details[i].Run.RunAttempt
+		if run.RunAttempt > byWorkflow[run.WorkflowID][run.ID].attempt {
+			byWorkflow[run.WorkflowID][run.ID] = lastAttempt{run.RunAttempt, run.Conclusion == "success"}
 		}
 	}
 
 	result := make(map[int64]RerunStats)
-	for wfID, wr := range byWorkflow {
+	for wfID, runs := range byWorkflow {
 		var s RerunStats
-		s.UniqueRuns = len(wr.maxAttempt)
-		for _, maxAttempt := range wr.maxAttempt {
-			if maxAttempt > 1 {
+		s.UniqueRuns = len(runs)
+		for _, last := range runs {
+			if last.attempt > 1 {
 				s.RetriedRuns++
-				s.ExtraAttempts += maxAttempt - 1
+				s.ExtraAttempts += last.attempt - 1
+				if last.passed {
+					s.PassedOnRetry++
+				}
 			}
 		}
 		if s.RetriedRuns == 0 {
