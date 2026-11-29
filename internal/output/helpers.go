@@ -182,7 +182,8 @@ func jobLabel(workflow, job string) string {
 type oscillatingJob struct {
 	name     string
 	shifts   int
-	was, now analyze.Duration // before the first shift, after the last
+	was, now analyze.Duration // before the first shift, at the end of the window
+	first    int              // series position of that first shift
 }
 
 func (j *oscillatingJob) trend() string {
@@ -195,7 +196,7 @@ func (j *oscillatingJob) trend() string {
 	return "stable"
 }
 
-// oscillatingJobs folds oscillating change points, in series order, into one entry per job.
+// oscillatingJobs folds oscillating change points into one entry per job.
 func oscillatingJobs(changepoints []analyze.Finding) []*oscillatingJob {
 	byName := make(map[string]*oscillatingJob)
 	var jobs []*oscillatingJob
@@ -207,12 +208,14 @@ func oscillatingJobs(changepoints []analyze.Finding) []*oscillatingJob {
 		name := jobLabel(d.WorkflowName, d.JobName)
 		j := byName[name]
 		if j == nil {
-			j = &oscillatingJob{name: name, was: d.BeforeMean}
+			j = &oscillatingJob{name: name, first: d.ChangeIdx, was: d.BeforeMean, now: d.CurrentLevel}
 			byName[name] = j
 			jobs = append(jobs, j)
 		}
 		j.shifts++
-		j.now = d.AfterMean
+		if d.ChangeIdx < j.first {
+			j.first, j.was = d.ChangeIdx, d.BeforeMean
+		}
 	}
 	return jobs
 }
