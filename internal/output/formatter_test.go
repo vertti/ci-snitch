@@ -1125,3 +1125,35 @@ func TestOscillatingJobs_StartAndEndFollowTheSeriesNotTheListingOrder(t *testing
 	assert.Equal(t, dur(93*time.Second), jobs[0].was)
 	assert.Equal(t, dur(133*time.Second), jobs[0].now, "the level at the end of the window, which a later minor change point can set")
 }
+
+func TestOscillatingJobs_SeriesWhoseLabelsCollideStaySeparate(t *testing.T) {
+	shift := func(workflow, job string, now time.Duration) analyze.Finding {
+		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
+			WorkflowName: workflow, JobName: job, Category: analyze.CategoryOscillating,
+			BeforeMean: dur(time.Minute), AfterMean: dur(now), CurrentLevel: dur(now),
+		}}
+	}
+
+	jobs := oscillatingJobs([]analyze.Finding{
+		shift("CI / build", "test", 2*time.Minute),
+		shift("CI", "build / test", 5*time.Minute),
+	})
+
+	require.Len(t, jobs, 2)
+	assert.Equal(t, dur(2*time.Minute), jobs[0].now)
+	assert.Equal(t, dur(5*time.Minute), jobs[1].now)
+}
+
+func TestMarkdown_CountsOscillatingJobsWhoseLabelsCollideSeparately(t *testing.T) {
+	shift := func(workflow, job string) analyze.Finding {
+		return analyze.Finding{Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical, Detail: analyze.ChangePointDetail{
+			WorkflowName: workflow, JobName: job, Category: analyze.CategoryOscillating,
+		}}
+	}
+	result := &analyze.AnalysisResult{Findings: []analyze.Finding{shift("CI / build", "test"), shift("CI", "build / test")}}
+
+	var buf bytes.Buffer
+	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
+
+	assert.Contains(t, buf.String(), "2 change points on 2 oscillating jobs left out")
+}
