@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/stats"
@@ -36,7 +37,8 @@ func postProcess(findings []Finding) []Finding {
 
 // categorizeChangePoints assigns a Category to each change point:
 //   - oscillating: job has 3+ notable change points that reverse direction at
-//     least twice (too volatile); a job that only keeps getting slower is not
+//     least twice (too volatile); a job that only keeps getting slower is not,
+//     and neither is a shift such a job never went back on
 //   - regression: a (workflow, job)'s slowdowns that still hold, folded into one
 //   - reverted: shift that left no lasting effect: the job ends the window
 //     about where it was before it
@@ -55,20 +57,47 @@ func categorizeChangePoints(findings []Finding) []Finding {
 	}
 
 	applyMultipleComparisonCorrection(changepoints)
+	volatile := volatileJobs(changepoints)
+	levels, at := jobLevels(changepoints)
 
-	// Tally notable change points per (workflow, job), in series order.
+	regressions := make(map[wfJobName][]int) // (workflow, job) -> indexes in result, in series order
+
+	var result []Finding
+	for i, f := range changepoints {
+		d, ok := f.Detail.(ChangePointDetail)
+		if !ok {
+			result = append(result, f)
+			continue
+		}
+		key := wfJobName{d.WorkflowName, d.JobName}
+		d.Category = changePointCategory(f.Severity, &d, volatile[key], levels[key], at[i])
+		f.Detail = d
+		result = append(result, f)
+
+		if d.Category == CategoryRegression {
+			regressions[key] = append(regressions[key], len(result)-1)
+		}
+	}
+	for _, chain := range regressions {
+		foldRegressionChain(result, chain)
+	}
+
+	return result
+}
+
+// volatileJobs names the jobs with 3+ notable change points that reverse
+// direction at least twice.
+func volatileJobs(changepoints []Finding) map[wfJobName]bool {
 	type shiftTally struct {
 		notable       int
 		reversals     int
 		lastDirection string
 	}
 	tallies := make(map[wfJobName]*shiftTally)
+	volatile := make(map[wfJobName]bool)
 	for _, f := range changepoints {
-		if f.Severity == SeverityInfo {
-			continue
-		}
 		d, ok := f.Detail.(ChangePointDetail)
-		if !ok {
+		if !ok || f.Severity == SeverityInfo {
 			continue
 		}
 		key := wfJobName{d.WorkflowName, d.JobName}
@@ -82,54 +111,64 @@ func categorizeChangePoints(findings []Finding) []Finding {
 			tally.reversals++
 		}
 		tally.lastDirection = d.Direction
+		volatile[key] = tally.notable >= 3 && tally.reversals >= 2
 	}
-	oscillates := func(key wfJobName) bool {
-		tally := tallies[key]
-		return tally != nil && tally.notable >= 3 && tally.reversals >= 2
-	}
+	return volatile
+}
 
-	// A job with a notable speedup between two slowdowns that hold is
-	// oscillating, so a job's regressions are always one uninterrupted chain.
-	regressions := make(map[wfJobName][]int) // (workflow, job) -> indexes in result, in series order
-
-	var result []Finding
-	for _, f := range changepoints {
+// jobLevels lists each job's levels in series order: the one before its first
+// change point, then the one after each. at[i] is change point i's place.
+func jobLevels(changepoints []Finding) (levels map[wfJobName][]Duration, at []int) {
+	levels = make(map[wfJobName][]Duration)
+	at = make([]int, len(changepoints))
+	for i, f := range changepoints {
 		d, ok := f.Detail.(ChangePointDetail)
 		if !ok {
-			result = append(result, f)
 			continue
 		}
 		key := wfJobName{d.WorkflowName, d.JobName}
-
-		switch {
-		case f.Severity == SeverityInfo:
-			d.Category = CategoryMinor
-		case oscillates(key):
-			d.Category = CategoryOscillating
-		case d.OverlapRatio > 0.5:
-			// >50% of after-points fall within the before-segment's IQR.
-			// The "shift" is likely driven by outliers, not a level change.
-			d.Category = CategoryMinor
-		case !lasting(&d):
-			d.Category = CategoryReverted
-		case d.Direction == DirectionSpeedup:
-			d.Category = CategorySpeedup
-		default:
-			d.Category = CategoryRegression
+		if levels[key] == nil {
+			levels[key] = []Duration{d.BeforeMean}
 		}
-
-		f.Detail = d
-		result = append(result, f)
-
-		if d.Category == CategoryRegression {
-			regressions[key] = append(regressions[key], len(result)-1)
-		}
+		at[i] = len(levels[key])
+		levels[key] = append(levels[key], d.AfterMean)
 	}
-	for _, chain := range regressions {
-		foldRegressionChain(result, chain)
-	}
+	return levels, at
+}
 
-	return result
+func changePointCategory(severity string, d *ChangePointDetail, volatile bool, levels []Duration, at int) string {
+	switch {
+	case severity == SeverityInfo:
+		return CategoryMinor
+	case volatile && !neverWentBack(levels, at, d.Direction):
+		return CategoryOscillating
+	case volatile && d.Direction == DirectionSpeedup:
+		return CategorySpeedup
+	case volatile:
+		return CategoryRegression
+	case d.OverlapRatio > 0.5:
+		// >50% of after-points fall within the before-segment's IQR.
+		// The "shift" is likely driven by outliers, not a level change.
+		return CategoryMinor
+	case !lasting(d):
+		return CategoryReverted
+	case d.Direction == DirectionSpeedup:
+		return CategorySpeedup
+	}
+	return CategoryRegression
+}
+
+// neverWentBack reports whether the change point at position at splits a
+// volatile job's levels in two: every level after it is notably past every
+// level before it, in the shift's direction.
+func neverWentBack(levels []Duration, at int, direction string) bool {
+	before, after := levels[:at], levels[at:]
+	low, high := slices.Max(before), slices.Min(after)
+	if direction == DirectionSpeedup {
+		low, high = slices.Max(after), slices.Min(before)
+	}
+	gap := time.Duration(high - low).Seconds()
+	return gap >= minAbsDeltaSeconds && gap/time.Duration(low).Seconds()*100 >= meaningfulEffectPct
 }
 
 // lasting reports whether the job ends the window notably past its level over
