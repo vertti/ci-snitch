@@ -197,3 +197,16 @@ func TestFailOnFailureRate_TripsForAWorkflowWhoseRunsAllFailed(t *testing.T) {
 	require.Len(t, reasons, 1)
 	assert.Contains(t, reasons[0], "CI at 100% (10 of 10 runs")
 }
+
+func TestFailOnEvaluate_StepRegressionDoesNotTripTheJobGate(t *testing.T) {
+	result := &analyze.AnalysisResult{Findings: []analyze.Finding{
+		{Type: analyze.TypeStepChangepoint, Detail: analyze.ChangePointDetail{
+			WorkflowName: "CI", JobName: "build", StepName: "Upload logs", Category: analyze.CategoryRegression, PctChange: 650,
+		}},
+	}}
+
+	conds, err := parseFailOn("regression")
+	require.NoError(t, err)
+
+	assert.Empty(t, evaluateFailOn(conds, result))
+}

@@ -246,6 +246,18 @@ func TestCompactResult_FiltersNoise(t *testing.T) {
 
 func richTestResult() *analyze.AnalysisResult {
 	base := testResult()
+	base.Findings = append(base.Findings, analyze.Finding{
+		Type: analyze.TypeStepChangepoint, Severity: analyze.SeverityCritical,
+		Title: "Performance slowdown in step \"Upload logs\" of job \"build\"",
+		Detail: analyze.ChangePointDetail{
+			WorkflowName: "CI", JobName: "build", StepName: "Upload logs",
+			Direction: analyze.DirectionSlowdown, Category: analyze.CategoryRegression,
+			BeforeMean: dur(13 * time.Second), AfterMean: dur(98 * time.Second), PctChange: 654,
+			PriorLevel: dur(13 * time.Second), CurrentLevel: dur(98 * time.Second),
+			PValue: 0.0004, QValue: 0.002, Persistence: analyze.PersistencePersistent, PostChangeRuns: 22,
+			CommitSHA: "ccddeeff00112233", Date: time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC),
+		},
+	})
 	base.StepTotals = []analyze.StepTotal{
 		{Name: "docker build", Total: dur(2*time.Hour + 5*time.Minute), Runs: 50, Jobs: 1, Workflows: 1, PctOfJobTime: 50},
 		{Name: "Checkout", Total: dur(4 * time.Minute), Runs: 150, Jobs: 3, Workflows: 2, PctOfJobTime: 1.6},
@@ -1156,4 +1168,66 @@ func TestMarkdown_CountsOscillatingJobsWhoseLabelsCollideSeparately(t *testing.T
 	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
 
 	assert.Contains(t, buf.String(), "2 change points on 2 oscillating jobs left out")
+}
+
+func stepRegressionResult() *analyze.AnalysisResult {
+	stepRegression := func(job, stepName string, before, after time.Duration) analyze.Finding {
+		return analyze.Finding{
+			Type: analyze.TypeStepChangepoint, Severity: analyze.SeverityCritical,
+			Detail: analyze.ChangePointDetail{
+				WorkflowName: "CI", JobName: job, StepName: stepName,
+				Direction: analyze.DirectionSlowdown, Category: analyze.CategoryRegression,
+				BeforeMean: dur(before), AfterMean: dur(after), PctChange: float64(after-before) / float64(before) * 100,
+				PValue: 0.001, Persistence: analyze.PersistencePersistent, PostChangeRuns: 40,
+				CommitSHA: "aabbccdd11223344", Date: time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC),
+			},
+		}
+	}
+	return &analyze.AnalysisResult{
+		Findings: []analyze.Finding{
+			stepRegression("lint", "Install", 20*time.Second, 35*time.Second),
+			stepRegression("build", "Upload logs", 13*time.Second, 98*time.Second),
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 100},
+	}
+}
+
+func TestFormatters_ListStepRegressionsLargestFirst(t *testing.T) {
+	pal := plainPalette()
+	for name, f := range map[string]Formatter{
+		"llm":      LLMFormatter{},
+		"markdown": MarkdownFormatter{},
+		"table":    TableFormatter{pal: &pal},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, f.Format(&buf, stepRegressionResult()), name)
+		out := buf.String()
+
+		upload := strings.Index(out, "CI / build › Upload logs")
+		install := strings.Index(out, "CI / lint › Install")
+		require.GreaterOrEqual(t, upload, 0, "%s: the larger step regression is missing", name)
+		require.Greater(t, install, upload, "%s: the smaller step regression must come second", name)
+		assert.Regexp(t, `\+654%\W+(\(|in\W+)?.*13s\W+(->\W+)?1m38s`, out, name)
+	}
+}
+
+func TestLLMFormatter_StepRegressionsAreTaggedAndAskAboutTheirCommit(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, LLMFormatter{}.Format(&buf, stepRegressionResult()))
+
+	assert.Contains(t, buf.String(), "- **[STEP REGRESSION]** CI / build › Upload logs: +654% (13s -> 1m38s) at commit `aabbccdd` on 2026-03-15")
+	assert.Contains(t, buf.String(), `that affected "CI / build › Upload logs"?`)
+	assert.NotContains(t, buf.String(), "No critical findings")
+}
+
+func TestFormatters_NoStepRegressionSectionWithoutAny(t *testing.T) {
+	pal := plainPalette()
+	for name, f := range map[string]Formatter{
+		"markdown": MarkdownFormatter{},
+		"table":    TableFormatter{pal: &pal},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, f.Format(&buf, testResult()), name)
+		assert.NotContains(t, buf.String(), "Step Regressions", name)
+	}
 }

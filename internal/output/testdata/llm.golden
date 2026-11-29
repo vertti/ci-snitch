@@ -3,6 +3,7 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 
 ## Priority Findings
 
+- **[STEP REGRESSION]** CI / build › Upload logs: +654% (13s -> 1m38s) at commit `ccddeeff` on 2026-03-20 -- persistent over 22 runs (p=0.0004)
 - **[FAILING]** CI: 15% failure rate (15/100 runs), 3 retried (0 then passed, +4 extra attempts)
 - **[COST]** CI: 50 billable mins/day (500 total)
 
@@ -41,6 +42,7 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
 
 ## Suggested Investigations
 
+- What changed in commit `ccddeeff` (2026-03-20) that affected "CI / build › Upload logs"?
 - In "CI", stage "deploy-stage" waits for the previous stage — running them in parallel could save up to ~8m per run (verify job dependencies first)
 - "CI" is a high-cost workflow (50 mins/day) -- check for flaky tests, cache misses, or resource contention
 - "CI / build" has 5 outliers, 32m over the median in total (worst 15m) -- step "docker build" is 3.8x volatile and likely the cause
@@ -53,7 +55,7 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
 - q_value: false-discovery-rate adjusted p-value across all change points in this report; treat q > 0.05 as noise
 - billable minutes: per-job wall clock rounded up to whole minutes times the runner multiplier; self-hosted runners bill 0
 
-## Raw Data (9 findings)
+## Raw Data (10 findings)
 
 ```json
 {
@@ -152,6 +154,33 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
         "post_change_cv": 0,
         "persistence": "",
         "overlap_ratio": 0
+      }
+    },
+    {
+      "type": "step_changepoint",
+      "severity": "critical",
+      "title": "Performance slowdown in step \"Upload logs\" of job \"build\"",
+      "description": "",
+      "detail": {
+        "workflow_name": "CI",
+        "job_name": "build",
+        "step_name": "Upload logs",
+        "change_idx": 0,
+        "before_mean": "13s",
+        "after_mean": "1m38s",
+        "prior_level": "13s",
+        "current_level": "1m38s",
+        "pct_change": 654,
+        "direction": "slowdown",
+        "p_value": 0.0004,
+        "q_value": 0.002,
+        "commit_sha": "ccddeeff00112233",
+        "date": "2026-03-20T00:00:00Z",
+        "post_change_runs": 22,
+        "post_change_cv": 0,
+        "persistence": "persistent",
+        "overlap_ratio": 0,
+        "category": "regression"
       }
     },
     {

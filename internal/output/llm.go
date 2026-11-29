@@ -47,7 +47,7 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	}
 	llmWriteSteps(w, g.Steps)
 
-	suggestions := buildSuggestions(g.Changepoints, g.Failures, g.Costs, g.Outliers, g.Steps, g.Pipelines)
+	suggestions := buildSuggestions(slices.Concat(g.Changepoints, g.StepRegressions), g.Failures, g.Costs, g.Outliers, g.Steps, g.Pipelines)
 	if len(suggestions) > 0 {
 		_, _ = fmt.Fprint(w, "\n## Suggested Investigations\n\n")
 		for _, s := range suggestions {
@@ -89,7 +89,8 @@ func llmWriteGlossary(w io.Writer) {
 
 func llmWritePriorityFindings(w io.Writer, g *groupedFindings) {
 	_, _ = fmt.Fprint(w, "## Priority Findings\n\n")
-	hasPriority := llmWritePriorityRegressions(w, g.Changepoints)
+	hasPriority := llmWritePriorityRegressions(w, "REGRESSION", g.Changepoints)
+	hasPriority = llmWritePriorityRegressions(w, "STEP REGRESSION", g.StepRegressions) || hasPriority
 	hasPriority = llmWritePriorityFailures(w, g.Failures) || hasPriority
 	hasPriority = llmWritePriorityCosts(w, g.Costs) || hasPriority
 	if !hasPriority {
@@ -97,7 +98,7 @@ func llmWritePriorityFindings(w io.Writer, g *groupedFindings) {
 	}
 }
 
-func llmWritePriorityRegressions(w io.Writer, changepoints []analyze.Finding) (wrote bool) {
+func llmWritePriorityRegressions(w io.Writer, tag string, changepoints []analyze.Finding) (wrote bool) {
 	for _, f := range changepoints {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok || !isRegressionSlowdown(&d) {
@@ -108,8 +109,8 @@ func llmWritePriorityRegressions(w io.Writer, changepoints []analyze.Finding) (w
 		if d.Slowdowns > 1 {
 			where = fmt.Sprintf("over %d slowdowns, the largest at commit", d.Slowdowns)
 		}
-		_, _ = fmt.Fprintf(w, "- **[REGRESSION]** %s: %+.0f%% (%s -> %s) %s `%s` on %s",
-			jobLabel(d.WorkflowName, d.JobName), d.PctChange,
+		_, _ = fmt.Fprintf(w, "- **[%s]** %s: %+.0f%% (%s -> %s) %s `%s` on %s",
+			tag, changePointLabel(&d), d.PctChange,
 			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 			where, truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"))
 		if d.Persistence == analyze.PersistencePersistent {
@@ -486,7 +487,7 @@ func suggestFromChangepoints(findings []analyze.Finding) []string {
 				d.CommitFilesChanged, d.CommitAdditions, d.CommitDeletions)
 		}
 		s = append(s, fmt.Sprintf("What changed in commit %#q (%s) that affected %q?%s",
-			truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"), jobLabel(d.WorkflowName, d.JobName), hint))
+			truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"), changePointLabel(&d), hint))
 	}
 	return s
 }

@@ -76,6 +76,12 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writeChangePointTable(w, g.Changepoints, t.Verbose)
 	}
 
+	if len(g.StepRegressions) > 0 {
+		_, _ = fmt.Fprintf(w, "%s── Step Regressions (%d) ──%s\n", p.dim, len(g.StepRegressions), p.reset)
+		p.writeChangePointRows(w, g.StepRegressions)
+		_, _ = fmt.Fprintln(w)
+	}
+
 	// Meta
 	_, _ = fmt.Fprintf(w, "\n%s%d runs analyzed%s (%s to %s)\n",
 		p.dim, result.Meta.TotalRuns, p.reset,
@@ -647,7 +653,7 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 		}
 
 		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s%s%s\t%s\t%s\t%s\t%s%s%s\t%s\t%s\n",
-			icon, jobLabel(d.WorkflowName, d.JobName),
+			icon, changePointLabel(&d),
 			esc(changeColor), fmt.Sprintf("%+.0f%%", d.PctChange), esc(p.reset),
 			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 			d.Date.Format("2006-01-02"),

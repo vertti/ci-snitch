@@ -13,6 +13,9 @@
 ## Performance Changes (1)
 - **▲ +25%** in `build` at `aabbccdd` — 5m -> 6m15s (p=0.0300, , 0 runs after)
 
+## Step Regressions (1)
+- **▲ +654%** in `CI / build › Upload logs` at `ccddeeff` — 13s -> 1m38s (p=0.0004, persistent, 22 runs after)
+
 ## Outliers (2 groups)
 | Severity | Subject | Count | Worst Duration | Percentile | Commit |
 |----------|---------|-------|----------------|------------|--------|

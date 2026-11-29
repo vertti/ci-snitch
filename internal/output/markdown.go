@@ -29,6 +29,7 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 
 	mdWriteSummaries(w, g.Summaries)
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)
+	mdWriteStepRegressions(w, g.StepRegressions)
 	mdWriteOutliers(w, g.Outliers)
 	mdWriteFailures(w, g.Failures)
 	mdWriteCost(w, g.Costs)
@@ -95,18 +96,7 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 			if !ok {
 				continue
 			}
-			icon := "▲"
-			if d.Direction == analyze.DirectionSpeedup {
-				icon = "▼"
-			}
-			span := ""
-			if d.Slowdowns > 1 {
-				span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
-			}
-			_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (p=%.4f, %s, %d runs after%s)\n",
-				icon, d.PctChange, jobLabel(d.WorkflowName, d.JobName), truncSHA(d.CommitSHA),
-				fmtDur(d.BeforeMean), fmtDur(d.AfterMean), d.PValue,
-				d.Persistence, d.PostChangeRuns, span)
+			mdWriteChangePointLine(w, &d)
 		}
 		_, _ = fmt.Fprintln(w)
 	}
@@ -121,6 +111,34 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 		}
 		_, _ = fmt.Fprintf(w, "_%d minor or reverted change point%s hidden — use -v to include them._\n\n", len(minor), plural)
 	}
+}
+
+func mdWriteChangePointLine(w io.Writer, d *analyze.ChangePointDetail) {
+	icon := "▲"
+	if d.Direction == analyze.DirectionSpeedup {
+		icon = "▼"
+	}
+	span := ""
+	if d.Slowdowns > 1 {
+		span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
+	}
+	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (p=%.4f, %s, %d runs after%s)\n",
+		icon, d.PctChange, changePointLabel(d), truncSHA(d.CommitSHA),
+		fmtDur(d.BeforeMean), fmtDur(d.AfterMean), d.PValue,
+		d.Persistence, d.PostChangeRuns, span)
+}
+
+func mdWriteStepRegressions(w io.Writer, findings []analyze.Finding) {
+	if len(findings) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "## Step Regressions (%d)\n", len(findings))
+	for _, f := range findings {
+		if d, ok := f.Detail.(analyze.ChangePointDetail); ok {
+			mdWriteChangePointLine(w, &d)
+		}
+	}
+	_, _ = fmt.Fprintln(w)
 }
 
 func mdWriteOutliers(w io.Writer, findings []analyze.Finding) {
