@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/vertti/ci-snitch/internal/model"
+	"github.com/vertti/ci-snitch/internal/preprocess"
 )
 
 const (
@@ -370,8 +371,7 @@ func TestFailureAnalyzer_SystematicClassification(t *testing.T) {
 	assert.Equal(t, FailureKindSystematic, d.FailureKind, "100% same step should be systematic")
 }
 
-func TestFailureAnalyzer_FlakyClassification(t *testing.T) {
-	// Failures spread across multiple steps -> flaky
+func TestFailureAnalyzer_FailuresSpreadAcrossStepsAreMixedWithoutARerunThatPassed(t *testing.T) {
 	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	var details []model.RunDetail
 	failSteps := []string{"Setup runner", "Compile TS", "Run tests", "Lint check"}
@@ -408,8 +408,42 @@ func TestFailureAnalyzer_FlakyClassification(t *testing.T) {
 
 	d, ok := findings[0].Detail.(FailureDetail)
 	require.True(t, ok)
-	assert.Equal(t, FailureKindFlaky, d.FailureKind, "distributed failures should be flaky")
+	assert.Equal(t, FailureKindMixed, d.FailureKind)
 	assert.Greater(t, len(d.ByCategory), 1, "should have multiple categories")
+}
+
+func TestFailureAnalyzer_FlakyWhenRerunsThatPassedOutnumberTheRunsThatStayedFailed(t *testing.T) {
+	details := makeConclusionDetails(map[string]int{"success": 17, "failure": 3})
+	wfID := details[0].Run.WorkflowID
+
+	findings, err := FailureAnalyzer{}.Analyze(context.Background(), &AnalysisContext{
+		AllDetails: details,
+		RerunStats: map[int64]preprocess.RerunStats{wfID: {UniqueRuns: 20, RetriedRuns: 5, PassedOnRetry: 4, ExtraAttempts: 5}},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, findings)
+
+	d, ok := findings[0].Detail.(FailureDetail)
+	require.True(t, ok)
+	assert.Equal(t, FailureKindFlaky, d.FailureKind)
+	assert.Equal(t, 4, d.PassedOnRetry)
+}
+
+func TestFailureAnalyzer_NotFlakyWhenFewOfTheFailuresPassedOnRerun(t *testing.T) {
+	details := makeConclusionDetails(map[string]int{"success": 10, "failure": 10})
+	wfID := details[0].Run.WorkflowID
+
+	findings, err := FailureAnalyzer{}.Analyze(context.Background(), &AnalysisContext{
+		AllDetails: details,
+		RerunStats: map[int64]preprocess.RerunStats{wfID: {UniqueRuns: 20, RetriedRuns: 2, PassedOnRetry: 2, ExtraAttempts: 2}},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, findings)
+
+	d, ok := findings[0].Detail.(FailureDetail)
+	require.True(t, ok)
+	assert.NotEqual(t, FailureKindFlaky, d.FailureKind)
+	assert.Equal(t, 2, d.PassedOnRetry)
 }
 
 func TestCategorizeStep(t *testing.T) {

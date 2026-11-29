@@ -359,7 +359,7 @@ Each finding was checked against the raw API, job logs or the cache. Filling the
 - Shipped: queue time is the wait from a run's creation to the first of its jobs that ran. In the cache behind this scan the two run fields were equal on all 8,985 first attempts, while 87 runs waited more than five minutes for their first job. The table tag and the LLM column now show the p95 beside the median and stay quiet below a minute, because a 5 to 7 second median is a runner picking the job up on every workflow. The deploy workflow reads median 7s, p95 27m34s.
 
 ### R11. Wording batch [XS–S]
-- `[FLAKY]` on a pull-request workflow whose top failing steps were lint and compile. Call it flaky only when the same SHA later passed, or on the default branch.
+- ✅ `[FLAKY]` on a pull-request workflow whose top failing steps were lint and compile: every workflow whose failures were spread over several steps got the label. A workflow is now flaky only when its re-runs that passed outnumber the runs that stayed failed; failures spread over steps are `mixed` (`[FAILING]` in the briefing), the table's triage row reads "Failing:", and the retry count says how many retried runs then passed (`passed_on_retry` in JSON). The default-branch half was dropped: where a failure happened is not evidence that it was flaky.
 - "Undersized runner" for a 22-minute job that waits on a cloud API. The heuristic sees duration only; phrase it as a question.
 - More than twenty "has N outliers" bullets for sub-minute jobs. Rank by excess seconds × frequency and cut the tail.
 

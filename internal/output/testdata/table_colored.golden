@@ -1,6 +1,6 @@
 [2m── Triage ──[0m
   [2mTop CI time:[0m  [1mCI[0m [2m(4h10m)[0m
-  [2mFlaky:[0m  [31mCI[0m [2m(15%)[0m
+  [2mFailing:[0m  [31mCI[0m [2m(15%)[0m
 
 [1mCI[0m  50 runs, median [36m5m[0m, p95 [36m7m[0m, total [1m4h10m[0m
 [2m  |-[0m build  50 runs  median 3m  p95 4m  min 2m  max 6m
@@ -25,7 +25,7 @@
   [2m  test[0m   [2m200 mins[0m
 
 [2m── Failure Rates (1) ──[0m
-  [1mCI[0m  [33m15%[0m  [2m(15/100 runs)[0m  [2mcancelled: 5, failure: 10, retried: 3 (+4 attempts)[0m
+  [1mCI[0m  [33m15%[0m  [2m(15/100 runs)[0m  [2mcancelled: 5, failure: 10, retried: 3 (0 then passed, +4 attempts)[0m
 
 [2m── Outliers (2 groups) ──[0m
   [31m●[0m CI / build  [1m5x [0m [31m15m     [0m [2mp99[0m  [2maabbccdd[0m
