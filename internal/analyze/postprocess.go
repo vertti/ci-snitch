@@ -206,6 +206,7 @@ func groupOutliers(findings []Finding) []Finding {
 	type group struct {
 		key         wfJobName
 		count       int
+		excess      Duration
 		worstDur    Duration
 		worstPct    float64
 		worstCommit string
@@ -230,6 +231,7 @@ func groupOutliers(findings []Finding) []Finding {
 			order = append(order, k)
 		}
 		g.count++
+		g.excess += d.Excess
 		if d.Duration > g.worstDur {
 			g.worstDur = d.Duration
 			g.worstPct = d.Percentile
@@ -280,6 +282,7 @@ func groupOutliers(findings []Finding) []Finding {
 				WorkflowName:    k.wf,
 				JobName:         k.job,
 				Count:           g.count,
+				ExcessTotal:     g.excess,
 				WorstDuration:   g.worstDur,
 				WorstPercentile: g.worstPct,
 				WorstCommitSHA:  g.worstCommit,

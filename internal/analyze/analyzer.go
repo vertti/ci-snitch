@@ -174,6 +174,7 @@ type OutlierGroupDetail struct {
 	WorkflowName    string   `json:"workflow_name"`
 	JobName         string   `json:"job_name,omitempty"`
 	Count           int      `json:"count"`
+	ExcessTotal     Duration `json:"excess_total"` // summed time over the median
 	WorstDuration   Duration `json:"worst_duration"`
 	WorstPercentile float64  `json:"worst_percentile"`
 	WorstCommitSHA  string   `json:"worst_commit_sha"`
