@@ -16,9 +16,20 @@ type plateau struct {
 	seconds int
 }
 
-// slowdownCategory runs change-point detection over one job whose duration
-// moves through the given plateaus and returns the category of its one notable slowdown.
 func slowdownCategory(t *testing.T, plateaus ...plateau) string {
+	t.Helper()
+	return shiftCategory(t, DirectionSlowdown, plateaus...)
+}
+
+func speedupCategory(t *testing.T, plateaus ...plateau) string {
+	t.Helper()
+	return shiftCategory(t, DirectionSpeedup, plateaus...)
+}
+
+// shiftCategory runs change-point detection over one job whose duration moves
+// through the given plateaus and returns the category of its one notable shift
+// in the given direction.
+func shiftCategory(t *testing.T, direction string, plateaus ...plateau) string {
 	t.Helper()
 	base := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
 	var details []model.RunDetail
@@ -41,11 +52,11 @@ func slowdownCategory(t *testing.T, plateaus ...plateau) string {
 
 	var categories []string
 	for _, f := range result.Findings {
-		if d, ok := f.Detail.(ChangePointDetail); ok && d.Direction == DirectionSlowdown && d.Category != CategoryMinor {
+		if d, ok := f.Detail.(ChangePointDetail); ok && d.Direction == direction && d.Category != CategoryMinor {
 			categories = append(categories, d.Category)
 		}
 	}
-	require.Len(t, categories, 1, "want exactly one notable slowdown")
+	require.Len(t, categories, 1, "want exactly one notable %s", direction)
 	return categories[0]
 }
 
@@ -79,4 +90,20 @@ func TestChangePoints_SlowdownUndoneInTwoStepsIsNotARegression(t *testing.T) {
 
 func TestChangePoints_SlowdownOutOfAShortDipThatEndsAboveThePriorLevelIsARegression(t *testing.T) {
 	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{40, 60}, plateau{10, 20}, plateau{20, 80}))
+}
+
+func TestChangePoints_SpeedupThatStillHoldsIsASpeedup(t *testing.T) {
+	assert.Equal(t, CategorySpeedup, speedupCategory(t, plateau{40, 90}, plateau{20, 60}))
+}
+
+func TestChangePoints_SpeedupThatOnlyUndidAShortSlowdownIsNotASpeedup(t *testing.T) {
+	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{40, 60}, plateau{6, 90}, plateau{40, 60}))
+}
+
+func TestChangePoints_SpeedupThatWasLostIsNotASpeedup(t *testing.T) {
+	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{60, 90}, plateau{10, 55}, plateau{20, 90}))
+}
+
+func TestChangePoints_SpeedupFromAPeakToBelowThePriorLevelIsASpeedup(t *testing.T) {
+	assert.Equal(t, CategorySpeedup, speedupCategory(t, plateau{40, 54}, plateau{10, 165}, plateau{28, 16}))
 }
