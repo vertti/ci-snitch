@@ -52,49 +52,45 @@ func MannWhitneyURand(sample1, sample2 []float64, rng *rand.Rand) (u, pValue flo
 
 func computeU(sample1, sample2 []float64) float64 {
 	n1 := len(sample1)
+	combined := make([]float64, 0, n1+len(sample2))
+	combined = append(combined, sample1...)
+	combined = append(combined, sample2...)
+	return uFromRanks(averageRanks(combined), n1)
+}
 
-	type ranked struct {
-		value float64
-		group int // 0 = sample1, 1 = sample2
-		rank  float64
+// averageRanks returns each value's 1-based rank among values, ties sharing
+// the average of the ranks they span.
+func averageRanks(values []float64) []float64 {
+	order := make([]int, len(values))
+	for i := range order {
+		order[i] = i
 	}
-
-	combined := make([]ranked, 0, n1+len(sample2))
-	for _, v := range sample1 {
-		combined = append(combined, ranked{value: v, group: 0})
-	}
-	for _, v := range sample2 {
-		combined = append(combined, ranked{value: v, group: 1})
-	}
-
-	sort.Slice(combined, func(i, j int) bool {
-		return combined[i].value < combined[j].value
+	sort.Slice(order, func(i, j int) bool {
+		return values[order[i]] < values[order[j]]
 	})
 
-	// Assign ranks with tie handling (average rank for ties)
-	i := 0
-	for i < len(combined) {
+	ranks := make([]float64, len(values))
+	for i := 0; i < len(order); {
 		j := i + 1
-		for j < len(combined) && combined[j].value == combined[i].value {
+		for j < len(order) && values[order[j]] == values[order[i]] {
 			j++
 		}
-		avgRank := float64(i+j+1) / 2.0 // average of 1-based ranks i+1..j
 		for k := i; k < j; k++ {
-			combined[k].rank = avgRank
+			ranks[order[k]] = float64(i+j+1) / 2.0
 		}
 		i = j
 	}
+	return ranks
+}
 
-	// Sum ranks for sample 1
+// uFromRanks is U for the split that puts the first n1 ranks in sample 1.
+func uFromRanks(ranks []float64, n1 int) float64 {
 	r1 := 0.0
-	for _, r := range combined {
-		if r.group == 0 {
-			r1 += r.rank
-		}
+	for _, r := range ranks[:n1] {
+		r1 += r
 	}
-
 	fn1 := float64(n1)
-	fn2 := float64(len(sample2))
+	fn2 := float64(len(ranks) - n1)
 
 	u1 := r1 - fn1*(fn1+1)/2
 	u2 := fn1*fn2 - u1
@@ -185,13 +181,15 @@ func permutationPValue(sample1, sample2 []float64, observedU float64, rng *rand.
 	combined = append(combined, sample1...)
 	combined = append(combined, sample2...)
 
+	// A value keeps its rank wherever a shuffle puts it, so rank once and
+	// shuffle the ranks.
+	ranks := averageRanks(combined)
 	count := 0
 	for range permutationReps {
-		rng.Shuffle(len(combined), func(i, j int) {
-			combined[i], combined[j] = combined[j], combined[i]
+		rng.Shuffle(len(ranks), func(i, j int) {
+			ranks[i], ranks[j] = ranks[j], ranks[i]
 		})
-		u := computeU(combined[:n1], combined[n1:])
-		if u <= observedU {
+		if uFromRanks(ranks, n1) <= observedU {
 			count++
 		}
 	}
