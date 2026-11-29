@@ -116,15 +116,8 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	incomplete := incompleteWorkflows(allWfRuns, allDetails, opts.BranchCategory)
 	s.Prog.Done()
 
-	if len(allDetails) == 0 {
-		if totalRuns > 0 {
-			return analyze.AnalysisResult{}, nothingHydratedError(totalRuns, hydrateDiags)
-		}
-		msg := fmt.Sprintf("no runs found for %s since %s", opts.Repo, opts.Since.Format("2006-01-02"))
-		if opts.Workflow != "" {
-			msg += fmt.Sprintf(" (workflow %q)", opts.Workflow)
-		}
-		return analyze.AnalysisResult{}, errors.New(msg)
+	if err := nothingToAnalyze(allWfRuns, allDetails, hydrateDiags, opts); err != nil {
+		return analyze.AnalysisResult{}, err
 	}
 
 	// Apply run-selection filters (--branch-category, --branch) to the full
@@ -296,6 +289,42 @@ func latestRetryTime(diags []diag.Diagnostic) time.Time {
 		}
 	}
 	return latest
+}
+
+// nothingToAnalyze explains why there is no run to analyze: nothing was
+// listed, or what was listed for the selected branch category could not be
+// fetched. A category that is merely empty is left to applyRunFilters.
+func nothingToAnalyze(listed []workflowRuns, details []model.RunDetail, hydrateDiags []diag.Diagnostic, opts *Options) error {
+	listedTotal, listedSelected, hydratedSelected := 0, 0, 0
+	for _, wr := range listed {
+		listedTotal += len(wr.runs)
+		for i := range wr.runs {
+			if preprocess.InEventCategory(&wr.runs[i], opts.BranchCategory) {
+				listedSelected++
+			}
+		}
+	}
+	for i := range details {
+		if preprocess.InEventCategory(&details[i].Run, opts.BranchCategory) {
+			hydratedSelected++
+		}
+	}
+
+	switch {
+	case hydratedSelected > 0:
+		return nil
+	case listedSelected > 0:
+		return nothingHydratedError(listedSelected, hydrateDiags)
+	case len(details) > 0:
+		return nil
+	case listedTotal > 0:
+		return nothingHydratedError(listedTotal, hydrateDiags)
+	}
+	msg := fmt.Sprintf("no runs found for %s since %s", opts.Repo, opts.Since.Format("2006-01-02"))
+	if opts.Workflow != "" {
+		msg += fmt.Sprintf(" (workflow %q)", opts.Workflow)
+	}
+	return errors.New(msg)
 }
 
 // nothingHydratedError carries the first warning with it: this path returns
