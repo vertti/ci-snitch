@@ -37,6 +37,15 @@
 ## Runner Sizing
 - **CI / quick** (16 cores): job takes 45s on 16 cores — consider downsizing to save ~8x cost
 
+## Step Totals
+
+Time per step name, summed over every workflow, job and conclusion. Share is of all job time.
+
+| Step | Total | Share | Ran in |
+|------|-------|-------|--------|
+| docker build | 2h5m | 50.0% | 50 runs, 1 job, 1 workflow |
+| Checkout | 4m | 1.6% | 150 runs, 3 jobs, 2 workflows |
+
 ## Step-Level Timing
 ### CI / build
 | Step | Median | % of job | Volatility |

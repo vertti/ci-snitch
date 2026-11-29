@@ -43,6 +43,9 @@ type AnalysisResult struct {
 	// Reliability covers every workflow that ran. Failure findings are the
 	// subset worth showing; a --fail-on gate must not inherit their thresholds.
 	Reliability []WorkflowReliability `json:"reliability,omitempty"`
+	// StepTotals ranks step names by summed time; a step shared by many jobs
+	// is invisible in the per-job step findings.
+	StepTotals []StepTotal `json:"step_totals,omitempty"`
 }
 
 // WorkflowReliability is one workflow's failure count over the runs that executed.
@@ -114,6 +117,7 @@ func (e *Engine) Run(ctx context.Context, details, allDetails []model.RunDetail,
 
 	result.Findings = postProcess(result.Findings)
 	result.Reliability = workflowReliability(ac)
+	result.StepTotals = stepTotals(ac)
 
 	return result
 }

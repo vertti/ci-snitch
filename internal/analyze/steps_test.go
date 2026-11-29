@@ -2,6 +2,9 @@ package analyze
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -136,4 +139,70 @@ func TestStepAnalyzer_JobMedianIgnoresFetchOrder(t *testing.T) {
 	assert.Equal(t, []string{"lint", "build"}, order, "jobs are ranked by median duration")
 	require.Len(t, byJob["build"].Steps, 1)
 	assert.InDelta(t, 25.0, byJob["build"].Steps[0].PctOfJob, 0.01, "5s of a 20s median job")
+}
+
+func stepRun(id, wfID int64, conclusion, job string, steps map[string]time.Duration) model.RunDetail {
+	start := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC).Add(time.Duration(id) * time.Hour)
+	var (
+		jobSteps []model.Step
+		at       = start
+	)
+	for _, name := range slices.Sorted(maps.Keys(steps)) {
+		jobSteps = append(jobSteps, model.Step{Name: name, StartedAt: at, CompletedAt: at.Add(steps[name])})
+		at = at.Add(steps[name])
+	}
+	return model.RunDetail{
+		Run:  model.WorkflowRun{ID: id, WorkflowID: wfID, Conclusion: conclusion, CreatedAt: start, StartedAt: start, UpdatedAt: at},
+		Jobs: []model.Job{{Name: job, Conclusion: conclusion, StartedAt: start, CompletedAt: at, Steps: jobSteps}},
+	}
+}
+
+func TestStepTotals_SumsAStepAcrossWorkflowsJobsAndConclusions(t *testing.T) {
+	all := []model.RunDetail{
+		stepRun(1, 100, "success", "unit", map[string]time.Duration{"Install": time.Minute, "Run tests": 9 * time.Minute}),
+		stepRun(2, 100, "failure", "unit", map[string]time.Duration{"Install": time.Minute, "Run tests": 4 * time.Minute}),
+		stepRun(3, 200, "success", "e2e", map[string]time.Duration{"Install": time.Minute, "Run tests": 3 * time.Minute, "Upload": time.Minute}),
+	}
+
+	totals := stepTotals(&AnalysisContext{AllDetails: all})
+
+	require.Len(t, totals, 3)
+	assert.Equal(t, StepTotal{Name: "Run tests", Total: Duration(16 * time.Minute), Runs: 3, Jobs: 2, Workflows: 2, PctOfJobTime: 80}, totals[0])
+	assert.Equal(t, StepTotal{Name: "Install", Total: Duration(3 * time.Minute), Runs: 3, Jobs: 2, Workflows: 2, PctOfJobTime: 15}, totals[1])
+	assert.Equal(t, StepTotal{Name: "Upload", Total: Duration(time.Minute), Runs: 1, Jobs: 1, Workflows: 1, PctOfJobTime: 5}, totals[2])
+}
+
+func TestStepTotals_CountsMatrixVariantsAsOneJob(t *testing.T) {
+	all := []model.RunDetail{
+		stepRun(1, 100, "success", "e2e (1, 3)", map[string]time.Duration{"Run tests": time.Minute}),
+		stepRun(2, 100, "success", "e2e (2, 3)", map[string]time.Duration{"Run tests": time.Minute}),
+	}
+
+	totals := stepTotals(&AnalysisContext{AllDetails: all})
+
+	require.Len(t, totals, 1)
+	assert.Equal(t, 1, totals[0].Jobs)
+	assert.Equal(t, 2, totals[0].Runs)
+}
+
+func TestStepTotals_KeepsTheTenLargest(t *testing.T) {
+	steps := make(map[string]time.Duration)
+	for i := range 12 {
+		steps[fmt.Sprintf("step %02d", i)] = time.Duration(i+1) * time.Minute
+	}
+
+	totals := stepTotals(&AnalysisContext{AllDetails: []model.RunDetail{stepRun(1, 100, "success", "build", steps)}})
+
+	require.Len(t, totals, 10)
+	assert.Equal(t, "step 11", totals[0].Name)
+	assert.Equal(t, "step 02", totals[9].Name)
+}
+
+func TestEngine_ResultCarriesStepTotals(t *testing.T) {
+	details := makeStepDetails()
+
+	result := NewEngine(DefaultAnalyzers()...).Run(context.Background(), details, details, nil, nil)
+
+	require.NotEmpty(t, result.StepTotals)
+	assert.Equal(t, "Run tests", result.StepTotals[0].Name)
 }

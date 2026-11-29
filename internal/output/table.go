@@ -44,6 +44,10 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writeSummaryTable(w, g.Summaries)
 	}
 
+	if len(result.StepTotals) > 0 {
+		p.writeStepTotals(w, result.StepTotals)
+	}
+
 	if len(g.Steps) > 0 {
 		p.writeStepTable(w, g.Steps, t.Verbose)
 	}
@@ -288,6 +292,17 @@ func (p *palette) fmtQueueTime(q analyze.QueueStats) string {
 		return ""
 	}
 	return fmt.Sprintf(" %s[queue %s, p95 %s]%s", p.yellow, fmtDur(q.Median), fmtDur(q.P95), p.reset)
+}
+
+func (p *palette) writeStepTotals(w io.Writer, totals []analyze.StepTotal) {
+	_, _ = fmt.Fprintf(w, "%s── Step Totals (all workflows, jobs and conclusions) ──%s\n", p.dim, p.reset)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for i := range totals {
+		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%.1f%%\t%s\n",
+			totals[i].Name, fmtDur(totals[i].Total), totals[i].PctOfJobTime, stepSpread(&totals[i]))
+	}
+	_ = tw.Flush()
+	_, _ = fmt.Fprintln(w)
 }
 
 func (p *palette) writeStepTable(w io.Writer, findings []analyze.Finding, verbose bool) {

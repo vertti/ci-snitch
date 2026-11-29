@@ -16,6 +16,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Oscillation detection** — volatile jobs that bounce up/down are separated from real regressions
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
+- **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile
 - **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary

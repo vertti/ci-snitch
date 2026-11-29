@@ -121,7 +121,8 @@ func run() error {
 	// a formatter, so a smoke run covers fetch -> store -> analyze -> render.
 	engine := analyze.NewEngine(analyze.DefaultAnalyzers()...)
 	result := engine.Run(ctx, loaded, loaded, nil, map[int64]string{wf.ID: wf.Name})
-	fmt.Printf("Analyzed %d runs: %d findings, %d diagnostics\n", len(loaded), len(result.Findings), len(result.Diagnostics))
+	fmt.Printf("Analyzed %d runs: %d findings, %d step totals, %d diagnostics\n",
+		len(loaded), len(result.Findings), len(result.StepTotals), len(result.Diagnostics))
 
 	var briefing bytes.Buffer
 	if err := (output.LLMFormatter{}).Format(&briefing, &result); err != nil {

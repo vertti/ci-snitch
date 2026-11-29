@@ -34,6 +34,10 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 	mdWriteCost(w, g.Costs)
 	mdWritePipelines(w, g.Pipelines)
 	mdWriteRunners(w, g.Runners)
+	if len(result.StepTotals) > 0 {
+		writeStepTotalsMD(w, result.StepTotals)
+		_, _ = fmt.Fprintln(w)
+	}
 	mdWriteSteps(w, g.Steps)
 
 	return out.Err()

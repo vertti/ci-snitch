@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/vertti/ci-snitch/internal/preprocess"
 )
 
 // StepTimingDetail contains step-level timing for a job.
@@ -194,4 +196,63 @@ func summarizeSteps(steps map[string]*stepAccum, jobMed time.Duration) []StepSum
 		})
 	}
 	return summaries
+}
+
+// StepTotal is the time one step name took, summed over every workflow, job and conclusion.
+type StepTotal struct {
+	Name         string   `json:"name"`
+	Total        Duration `json:"total"`
+	Runs         int      `json:"runs"`
+	Jobs         int      `json:"jobs"`
+	Workflows    int      `json:"workflows"`
+	PctOfJobTime float64  `json:"pct_of_job_time"`
+}
+
+const maxStepTotals = 10
+
+func stepTotals(ac *AnalysisContext) []StepTotal {
+	type accum struct {
+		total     time.Duration
+		runs      int
+		jobs      map[JobKey]struct{}
+		workflows map[int64]struct{}
+	}
+	steps := make(map[string]*accum)
+	var jobTime time.Duration
+	for i := range ac.AllDetails {
+		wfID := ac.AllDetails[i].Run.WorkflowID
+		for j := range ac.AllDetails[i].Jobs {
+			job := &ac.AllDetails[i].Jobs[j]
+			jobTime += max(job.Duration(), 0)
+			baseJob, _ := preprocess.ParseMatrixJobName(job.Name)
+			for st := range job.Steps {
+				dur := job.Steps[st].Duration()
+				if dur <= 0 {
+					continue
+				}
+				a := steps[job.Steps[st].Name]
+				if a == nil {
+					a = &accum{jobs: make(map[JobKey]struct{}), workflows: make(map[int64]struct{})}
+					steps[job.Steps[st].Name] = a
+				}
+				a.total += dur
+				a.runs++
+				a.jobs[JobKey{wfID, baseJob}] = struct{}{}
+				a.workflows[wfID] = struct{}{}
+			}
+		}
+	}
+
+	totals := make([]StepTotal, 0, len(steps))
+	for name, a := range steps {
+		st := StepTotal{Name: name, Total: Duration(a.total), Runs: a.runs, Jobs: len(a.jobs), Workflows: len(a.workflows)}
+		if jobTime > 0 {
+			st.PctOfJobTime = float64(a.total) * 100 / float64(jobTime)
+		}
+		totals = append(totals, st)
+	}
+	slices.SortFunc(totals, func(a, b StepTotal) int {
+		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Name, b.Name))
+	})
+	return totals[:min(maxStepTotals, len(totals))]
 }

@@ -2,6 +2,7 @@ package output
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"time"
@@ -166,6 +167,29 @@ func partialDataNotice(meta *analyze.ResultMeta) string {
 // workflow; a minute, typical or in the tail, is a queue.
 func notableQueue(q *analyze.QueueStats) bool {
 	return q.Median.Std() >= time.Minute || q.P95.Std() >= time.Minute
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func stepSpread(st *analyze.StepTotal) string {
+	return fmt.Sprintf("%s, %s, %s", plural(st.Runs, "run"), plural(st.Jobs, "job"), plural(st.Workflows, "workflow"))
+}
+
+// writeStepTotalsMD is shared by the markdown report and the LLM briefing.
+func writeStepTotalsMD(w io.Writer, totals []analyze.StepTotal) {
+	_, _ = fmt.Fprintln(w, "## Step Totals")
+	_, _ = fmt.Fprint(w, "\nTime per step name, summed over every workflow, job and conclusion. Share is of all job time.\n\n")
+	_, _ = fmt.Fprintln(w, "| Step | Total | Share | Ran in |")
+	_, _ = fmt.Fprintln(w, "|------|-------|-------|--------|")
+	for i := range totals {
+		_, _ = fmt.Fprintf(w, "| %s | %s | %.1f%% | %s |\n",
+			escMD(totals[i].Name), fmtDur(totals[i].Total), totals[i].PctOfJobTime, stepSpread(&totals[i]))
+	}
 }
 
 // jobLabel names a job with its workflow: job names repeat across workflows.

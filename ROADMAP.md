@@ -353,6 +353,7 @@ Each finding was checked against the raw API, job logs or the cache. Filling the
 
 ### R9. Step-level hotspots and regressions are invisible [M]
 - Steps are reported as the top three per job by median, on successful runs only. Two regressions sat below that: an artifact upload that went from 12 s to 98 s, and a failure-only upload step that went from 2 s to 175 s (it runs only in failed jobs, which the duration series excludes). The widest single target, one test step summing to 14% of all runner time across two workflows, appears nowhere as a total. Fix: rank steps by total time across workflows and conclusions, and run change-point detection on step series.
+- ✅ First half: the report has a Step Totals section, the ten step names with the most summed time over every workflow, job and conclusion, with their share of all job time (`step_totals` in JSON). Change-point detection on step series is open.
 
 ### R10. Queue time is always zero [S] ✅ done
 - `run_started_at` equalled `created_at` on all 10,756 first attempts, so the Queue column never renders. Real waits exist: runs held by a concurrency group started their first job a mean 6.1 minutes after creation. Fix: queue = first job start minus run creation.
