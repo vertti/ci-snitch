@@ -39,6 +39,10 @@
   [2mDIR     JOB    CHANGE         BEFORE  AFTER  DATE        COMMIT            P-VALUE          STATUS[0m
   [31m▲[0m  build  [31m+25%[0m  5m      6m15s  2026-04-01  [2maabbccdd[0m  [33m0.0300[0m  
 
+[2m── Step Regressions (1) ──[0m
+  [2mDIR     JOB                       CHANGE          BEFORE  AFTER  DATE        COMMIT            P-VALUE          STATUS[0m
+  [31m▲[0m  CI / build › Upload logs  [31m+654%[0m  13s     1m38s  2026-03-20  [2mccddeeff[0m  [32m0.0004[0m  [32m✓ 22 runs[0m
+
 
 [2m50 runs analyzed[0m (2026-03-01 to 2026-04-01)
 

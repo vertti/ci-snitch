@@ -81,7 +81,7 @@ func evaluateFailOn(conds []failOnCondition, result *analyze.AnalysisResult) []s
 		}
 		for _, f := range result.Findings {
 			d, ok := f.Detail.(analyze.ChangePointDetail)
-			if ok && d.Category == analyze.CategoryRegression {
+			if ok && f.Type == analyze.TypeChangepoint && d.Category == analyze.CategoryRegression {
 				reasons = append(reasons, fmt.Sprintf("regression: %s / %s %+.0f%%",
 					d.WorkflowName, d.JobName, d.PctChange))
 			}

@@ -44,7 +44,11 @@ func tiedDetails() (all, successful []model.RunDetail) {
 				}
 				for s, stepName := range []string{"Checkout", "Install", "Compile", "Verify"} {
 					stepStart := jobStart.Add(time.Duration(s) * time.Minute)
-					step := model.Step{Name: stepName, Conclusion: "success", StartedAt: stepStart, CompletedAt: stepStart.Add(time.Minute)}
+					stepDuration := time.Minute
+					if stepName == "Verify" && i >= 20 {
+						stepDuration = 2 * time.Minute
+					}
+					step := model.Step{Name: stepName, Conclusion: "success", StartedAt: stepStart, CompletedAt: stepStart.Add(stepDuration)}
 					// Each failed run fails a different job at a different step: equal counts.
 					if conclusion == "failure" && j == (i/5)%4 && s == (i/5)%4 {
 						step.Conclusion = "failure"

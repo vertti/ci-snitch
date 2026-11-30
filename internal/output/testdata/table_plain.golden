@@ -39,6 +39,10 @@ CI  50 runs, median 5m, p95 7m, total 4h10m
   DIR  JOB    CHANGE  BEFORE  AFTER  DATE        COMMIT    P-VALUE  STATUS
   ▲    build  +25%    5m      6m15s  2026-04-01  aabbccdd  0.0300   
 
+── Step Regressions (1) ──
+  DIR  JOB                       CHANGE  BEFORE  AFTER  DATE        COMMIT    P-VALUE  STATUS
+  ▲    CI / build › Upload logs  +654%   13s     1m38s  2026-03-20  ccddeeff  0.0004   ✓ 22 runs
+
 
 50 runs analyzed (2026-03-01 to 2026-04-01)
 

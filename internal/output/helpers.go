@@ -1,9 +1,11 @@
 package output
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,8 +55,10 @@ type groupedFindings struct {
 	Runners      []analyze.Finding
 	Outliers     []analyze.Finding
 	Changepoints []analyze.Finding
-	Failures     []analyze.Finding
-	Costs        []analyze.Finding
+	// StepRegressions are ordered by how much time the step gained, largest first.
+	StepRegressions []analyze.Finding
+	Failures        []analyze.Finding
+	Costs           []analyze.Finding
 }
 
 // groupByType splits findings into typed buckets.
@@ -74,13 +78,30 @@ func groupByType(findings []analyze.Finding) groupedFindings {
 			g.Outliers = append(g.Outliers, f)
 		case analyze.TypeChangepoint:
 			g.Changepoints = append(g.Changepoints, f)
+		case analyze.TypeStepChangepoint:
+			g.StepRegressions = append(g.StepRegressions, f)
 		case analyze.TypeFailure:
 			g.Failures = append(g.Failures, f)
 		case analyze.TypeCost:
 			g.Costs = append(g.Costs, f)
 		}
 	}
+	slices.SortStableFunc(g.StepRegressions, func(a, b analyze.Finding) int {
+		ad, _ := a.Detail.(analyze.ChangePointDetail)
+		bd, _ := b.Detail.(analyze.ChangePointDetail)
+		return cmp.Or(cmp.Compare(bd.AfterMean-bd.BeforeMean, ad.AfterMean-ad.BeforeMean),
+			cmp.Compare(changePointLabel(&ad), changePointLabel(&bd)))
+	})
 	return g
+}
+
+// changePointLabel names the job a change point is in and, for a step's, the step.
+func changePointLabel(d *analyze.ChangePointDetail) string {
+	label := jobLabel(d.WorkflowName, d.JobName)
+	if d.StepName != "" {
+		label += " › " + d.StepName
+	}
+	return label
 }
 
 // fmtDur formats a duration as a compact human-readable string (e.g. "5m30s",

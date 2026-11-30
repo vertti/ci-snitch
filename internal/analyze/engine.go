@@ -70,6 +70,7 @@ func DefaultAnalyzers() []Analyzer {
 		RunnerAnalyzer{},
 		OutlierAnalyzer{},
 		ChangePointAnalyzer{},
+		StepChangePointAnalyzer{},
 		FailureAnalyzer{},
 		CostAnalyzer{},
 	}

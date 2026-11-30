@@ -14,7 +14,7 @@ func postProcess(findings []Finding) []Finding {
 	var result []Finding
 	for _, f := range findings {
 		switch f.Type {
-		case TypeChangepoint:
+		case TypeChangepoint, TypeStepChangepoint:
 			// Handled in batch below
 		case TypeOutlier:
 			// Handled in batch below
@@ -29,7 +29,8 @@ func postProcess(findings []Finding) []Finding {
 		}
 	}
 
-	result = append(result, categorizeChangePoints(findings)...)
+	result = append(result, categorizeChangePoints(findings, TypeChangepoint)...)
+	result = append(result, stepRegressions(findings)...)
 	result = append(result, groupOutliers(findings)...)
 
 	return result
@@ -48,10 +49,10 @@ func postProcess(findings []Finding) []Finding {
 // Jobs routinely share names across workflows ("build", "test"), so both
 // the oscillation count and the regression dedup key on (workflow, job) —
 // the same identity the analyzer itself uses.
-func categorizeChangePoints(findings []Finding) []Finding {
+func categorizeChangePoints(findings []Finding, findingType string) []Finding {
 	var changepoints []Finding
 	for _, f := range findings {
-		if f.Type == TypeChangepoint {
+		if f.Type == findingType {
 			changepoints = append(changepoints, f)
 		}
 	}
@@ -60,7 +61,7 @@ func categorizeChangePoints(findings []Finding) []Finding {
 	volatile := volatileJobs(changepoints)
 	levels, at := jobLevels(changepoints)
 
-	regressions := make(map[wfJobName][]int) // (workflow, job) -> indexes in result, in series order
+	regressions := make(map[seriesName][]int) // series -> indexes in result, in series order
 
 	var result []Finding
 	for i, f := range changepoints {
@@ -69,7 +70,7 @@ func categorizeChangePoints(findings []Finding) []Finding {
 			result = append(result, f)
 			continue
 		}
-		key := wfJobName{d.WorkflowName, d.JobName}
+		key := seriesName{d.WorkflowName, d.JobName, d.StepName}
 		d.Category = changePointCategory(f.Severity, &d, volatile[key], levels[key], at[i])
 		f.Detail = d
 		result = append(result, f)
@@ -85,22 +86,22 @@ func categorizeChangePoints(findings []Finding) []Finding {
 	return result
 }
 
-// volatileJobs names the jobs with 3+ notable change points that reverse
+// volatileJobs names the series with 3+ notable change points that reverse
 // direction at least twice.
-func volatileJobs(changepoints []Finding) map[wfJobName]bool {
+func volatileJobs(changepoints []Finding) map[seriesName]bool {
 	type shiftTally struct {
 		notable       int
 		reversals     int
 		lastDirection string
 	}
-	tallies := make(map[wfJobName]*shiftTally)
-	volatile := make(map[wfJobName]bool)
+	tallies := make(map[seriesName]*shiftTally)
+	volatile := make(map[seriesName]bool)
 	for _, f := range changepoints {
 		d, ok := f.Detail.(ChangePointDetail)
 		if !ok || f.Severity == SeverityInfo {
 			continue
 		}
-		key := wfJobName{d.WorkflowName, d.JobName}
+		key := seriesName{d.WorkflowName, d.JobName, d.StepName}
 		tally := tallies[key]
 		if tally == nil {
 			tally = &shiftTally{}
@@ -116,17 +117,17 @@ func volatileJobs(changepoints []Finding) map[wfJobName]bool {
 	return volatile
 }
 
-// jobLevels lists each job's levels in series order: the one before its first
+// jobLevels lists each series' levels in order: the one before its first
 // change point, then the one after each. at[i] is change point i's place.
-func jobLevels(changepoints []Finding) (levels map[wfJobName][]Duration, at []int) {
-	levels = make(map[wfJobName][]Duration)
+func jobLevels(changepoints []Finding) (levels map[seriesName][]Duration, at []int) {
+	levels = make(map[seriesName][]Duration)
 	at = make([]int, len(changepoints))
 	for i, f := range changepoints {
 		d, ok := f.Detail.(ChangePointDetail)
 		if !ok {
 			continue
 		}
-		key := wfJobName{d.WorkflowName, d.JobName}
+		key := seriesName{d.WorkflowName, d.JobName, d.StepName}
 		if levels[key] == nil {
 			levels[key] = []Duration{d.BeforeMean}
 		}
@@ -156,6 +157,23 @@ func changePointCategory(severity string, d *ChangePointDetail, volatile bool, l
 		return CategorySpeedup
 	}
 	return CategoryRegression
+}
+
+// seriesName identifies the series a change point belongs to; step is empty
+// for a job's own series.
+type seriesName struct{ wf, job, step string }
+
+// stepRegressions keeps the step change points that are regressions. Steps are
+// categorized apart from jobs, so their many series do not weigh on the jobs'
+// multiple-comparison correction.
+func stepRegressions(findings []Finding) []Finding {
+	var regressions []Finding
+	for _, f := range categorizeChangePoints(findings, TypeStepChangepoint) {
+		if d, ok := f.Detail.(ChangePointDetail); ok && d.Category == CategoryRegression {
+			regressions = append(regressions, f)
+		}
+	}
+	return regressions
 }
 
 // neverWentBack reports whether the change point at position at splits a

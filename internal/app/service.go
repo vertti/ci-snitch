@@ -206,7 +206,7 @@ func (s *Service) enrichRegressions(ctx context.Context, result *analyze.Analysi
 	infoBySHA := make(map[string]github.CommitInfo)
 	lookups := 0
 	for i := range result.Findings {
-		if result.Findings[i].Type != analyze.TypeChangepoint {
+		if t := result.Findings[i].Type; t != analyze.TypeChangepoint && t != analyze.TypeStepChangepoint {
 			continue
 		}
 		d, ok := result.Findings[i].Detail.(analyze.ChangePointDetail)
