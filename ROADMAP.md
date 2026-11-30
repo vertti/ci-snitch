@@ -385,6 +385,139 @@ Order: R1, R2, R4, R7 (trust) → R3, R5, R6 (fetch cost) → R8–R10 → R11�
 
 ---
 
+## S — One screen (2026-11-30; every output line of a 33-day scan of the private monorepo from R, 7,090 runs analysed, and of a 30-day scan of cli/cli, judged by whether a reader can act on it)
+
+The default table is 250 lines, the markdown report 714 and the briefing 187. No line states a cost in hours per week, so nothing in the report can be ranked against anything else. Measured on the same scan:
+
+- By summed job time the three largest workflows hold 36%, 28% and 24%. The report orders by wall-clock and puts the third one first.
+- 12% of all job time is in cancelled and failed runs. No section shows it.
+- Seven of the nine commits the findings name are not on the default branch.
+- One regression reads +308% at the commit that caused it with a 35-day window, and +12% at another commit with 33 days. The shift is one day before the shorter window starts.
+- Five of the eight step regressions are one step in five jobs.
+- The top failing step of one workflow failed only because an earlier step had, in all 19 runs that were sampled.
+- An agent with only `gh` found six of nine known improvements in 23 minutes. An agent with ci-snitch found six of nine in 27 (one run each). The report did not shorten the work. What a session cannot produce is every run counted, the same answer each week, a gate, history, and a before-and-after for a fix.
+
+Target, decided 2026-11-30:
+
+- The default output is one screen: at most five causes with hours per week on each, then where the time goes by workflow, then the largest steps. Everything else is behind `ci-snitch show <workflow|job|step>`.
+- One unit, hours per week, with waiting time and runner time in separate columns. No money.
+- One line per cause. A line says what is, since when and what it costs: no advice, no severity words, no p-values. A series under 20 runs prints nothing. A saving is labelled measured, upper bound or model, and savings are never summed. Durations have two words: typical (median) and slow (p95).
+- What leaves the table, markdown and briefing stays in JSON.
+- Agents get the same lines and a SKILL.md. No MCP server.
+
+Every S PR, on top of the verification gate: a failing test first; the line counts of the three formats on both sample scans before and after, in the PR; README lines about a removed section change in the same PR. The PRs of a phase are serial, because they share the four golden files. Phase A changes no JSON: findings per type and `--fail-on` exit codes are the same before and after.
+
+### Phase A: cut (formatters only)
+
+Expected on the private scan, summed from the section sizes: table 250 → about 160, briefing 187 → about 130, markdown 714 → about 300.
+
+### S1. Suggested Investigations leaves the briefing [XS]
+- 26 lines. Each restates a finding listed above it as a question: "what changed in commit X", "is a high-cost workflow", "has N outliers", "has N% failure rate". Remove `buildSuggestions` and its helpers. The one thing only this section said, which step is behind a job's outliers, returns in S16 with a measured cost.
+
+### S2. Outliers leave the table and markdown [XS]
+- 49 and 51 lines: 47 groups ordered by worst duration, down to a 6-second job. After S1 no human format reads outlier findings.
+
+### S3a. Runner Sizing leaves the table, markdown and briefing [XS]
+- The heuristic sees duration and core count, and GitHub exposes no CPU or memory data. On the sample it called a 22-minute job that waits on a cloud API undersized (R11).
+
+### S3b. Cost leaves the table, markdown and briefing [XS]
+- 59% of cached jobs have no runner label, because GraphQL hydration carries none, and are priced at 1x whatever they ran on. Third-party labels are 1x by design (R8). Runner hours per week (S7) take its place; priced cost returns with S21.
+
+### S4. A series under 20 runs prints no failure, pipeline or step line [S]
+- One failure in five runs reads "systematic, 20%". The analyzer minimums are 3 to 5 runs. One threshold in `groupByType`, which all three formats read. `--fail-on failure-rate` reads `reliability` and does not change.
+
+### S5a. Oscillating jobs become one line [S]
+- 18 lines in the table and 19 in the briefing say that 14 jobs are too volatile to judge. One line with the count.
+
+### S5b. Glossary, volatility labels and p-values leave the human formats [S]
+- The glossary defines words the report itself introduced. The "Unpredictable" triage row, the volatility column and the p-value on change-point lines go with it.
+
+### S6. Markdown lists step timing for the five largest jobs [XS]
+- 362 of the 714 lines: markdown prints every job where the table and briefing print five.
+
+### Phase B: one unit, one list
+
+New numbers are computed once in `internal/analyze` as result-level lists, beside `reliability` and `step_totals`, and the three formats print the same rows. JSON gains fields and loses none.
+
+### S7a. `overview` in JSON [M]
+- Per workflow: runs per week over every run that executed (success, failure, cancelled), typical and slow wall-clock of the successful ones, runner hours per week summed over the jobs of all runs, share of the total. Workflows under 1% fold into one row. Two totals: job time in cancelled runs and in failed runs.
+- Done when the order equals the job-time order an independent script computes from the cache.
+
+### S7b. The three formats print the overview [S]
+- Replaces the workflow rows of the summary. Job rows under a workflow stay until `show` has them (S13).
+
+### S8. One cause, one line [S]
+- Step regressions with the same step name and direction whose shifts lie within seven days of each other fold into one finding that lists its jobs. On the sample the five lie in two workflows, four days apart. Ceiling: two unrelated regressions of a same-named step in one week read as one cause.
+
+### S8b. A finding names a commit on the default branch [S]
+- A change point takes the head SHA of the run where the shift starts. Fix: read `default_branch` once per scan (one request) and name the first run at or after the shift whose head branch is that. When there is none, print the date without a commit.
+- Done when `git merge-base --is-ancestor <sha> <default branch>` holds for every commit the sample scan names.
+
+### S4b. A failing step counts only when no earlier step of its job failed [S]
+- The failure analyzer counts every failed step of a failed job, so a step that fails because an earlier one did (uploading results that were never written) can outrank the cause.
+
+### S9. Detection reads seven days before the window [M]
+- Fetch from `--since` minus seven days. Change-point detection reads all of it, every other analyzer reads the window, and a change point dated before `--since` is not reported.
+- Not all cached history: two machines would print different reports for the same repository and window. Not the retention period: the setting reads 30 days on the private sample, which is the default window, and 90 on a public repository, which triples a first scan.
+- Ceiling: where GitHub has already deleted the runs before the window, the lead is empty on a first scan. S22 covers the scans after it.
+- Done when the 33-day scan reports what the 35-day scan reports today. The PR records cold and warm scan times on both samples.
+
+### S11. Wait per push [M]
+- `push_wait` in JSON: for each pull-request push (the runs of one head SHA created within 120 s of the first), the time from the first run's creation to the last one's end. Reported as p50, p90, which workflow ends last how often, and its lead over the next one. A throwaway script on the cache gave p50 5m19s, p90 6m47s, and one workflow last on 83% of pushes with a 57 s lead.
+- The waiting a speedup saves is min(speedup, lead over the next workflow).
+
+### S10. `shortlist` replaces the triage header and Priority Findings [M]
+- Every cause with waiting hours and runner hours per week, ranked; the formats print the first five. Sources at this point: job regressions, step regressions, and failing workflows by the job time in their failed runs and extra attempts. Phase D adds more.
+- After S11, whose lead the waiting column needs.
+
+### Phase C: drill-down
+
+### S12. `ci-snitch show <name>` [M, five PRs]
+- Resolves a workflow, job or step: the exact name first, then a unique case-insensitive substring. Several matches list the candidates and exit 1. Same flags and fetch as `analyze`.
+- a) A workflow: its typical run as a waterfall of jobs, drawn from the job start and end times already cached (no workflow file), its job table and its weekly trend.
+- b) A job: steps, shards side by side, trend.
+- c) A step: every job it runs in, typical and slow, and the share of executions over twice the typical.
+- d) The what-if table: cut by 15%, 30% and 50%, with the waiting hours capped by the lead from S11.
+- e) Links to a typical, a slow and the slowest run.
+- `cmd/smoke` runs `show` on the workflow it picked.
+
+### S13. The default is shortlist, overview and largest steps [S]
+- Job rows, step breakdown, pipeline structure, the failure table and the change-point tables leave the default formats; `show` has them. Done when the default is 40 lines or fewer on both samples.
+
+### S14. The waterfall outside the terminal [S, two PRs]
+- a) Markdown `show` draws it as a Mermaid Gantt inside `<details>`, which GitHub renders in a comment or job summary.
+- b) `--export folded`: one line per `workflow;job;step` with total seconds, which speedscope opens as an icicle.
+
+### S15. Agents [S, two PRs]
+- a) The briefing is the default's lines, each with an id and the `show` command that expands it.
+- b) SKILL.md teaches an agent the two commands and the JSON fields. Done when the agent test above, repeated, needs fewer tool calls for the same list.
+
+### Phase D: checks that print a measured cost or nothing
+
+Each joins the shortlist. Measured on the samples with throwaway scripts:
+
+- **S16. Slow tail of a step [S]** — executions over twice the step's typical time: 1,310 of 6,887 for one image-build step, 20.7 h.
+- **S17. Shard imbalance [S]** — three shards of one job at 143, 261 and 286 s: 56 s of waiting per run, 13.5 h over the window. An upper bound.
+- **S18. Time after the first failure in a run, and hung jobs [S]** — 19.4 h in jobs that kept running after another had failed; 12 jobs that ran over three times their typical time and at least ten minutes past it, 6.8 h of excess.
+- **S19. Queueing as a finding [S]** — the largest cli/cli workflow waits 5m10s of a 10m48s run and no finding says so.
+- **S20. Per-job rounding [S, after S21]** — 39% of jobs run under a minute: 150 h on 727 h where billing rounds each job up to a minute.
+
+### Phase E: data
+
+- **S21. Labels and job creation time over REST [M]** — this is R8, plus `created_at` per job for queue time per runner label. Measure the API cost first.
+- **S22. The cache is the archive [S]** — since 2026-10-01 GitHub deletes workflow runs with the retention setting, 90 days at most on a public repository. Runs the API no longer lists are served from the cache, which is never pruned; the README says so.
+- **S23. Read the workflow file for `needs` [M]** — on hold until the path inferred from timing is wrong on a real case.
+
+### Phase F: close the loop
+
+- **S24. `ci-snitch compare <job or step> --at <commit or date>` [M]** — before and after, with the noise test change points use. One run after a fix is not evidence.
+- **S25. The shard model in `show` [M]** — steps that take the same time in every shard are fixed cost, the rest is work: with N shards wall-clock is fixed + work / N and runner time N × fixed + work.
+- **S26. HTML report [M]** — this is R12, once `show` has settled the content.
+
+Order: S1 → S2 → S3a → S3b → S4 → S5a → S5b → S6 → S7a → S7b → S8 → S8b → S4b → S9 → S11 → S10 → S12 → S13 → S14 → S15 → D → E → F. Tag a minor version after A, after B and after C; the release notes of each say which human output changed.
+
+---
+
 ## Verification gate
 
 Every PR:
@@ -433,3 +566,13 @@ New this review:
 From the R findings:
 
 - **Waiting in-process for a rate-limit reset (R4)** — a CLI should not sleep for minutes; the caller owns the wait and the retry. Revisit only if callers ask for it as an explicit flag.
+
+From the S review:
+
+- **MCP server** — F6 and F7 keep this a single-repo CLI; a skill file beside the CLI costs an agent less context.
+- **Advice on how to fix** — an agent with the workflow files does this already. The report states what is, since when and what it costs.
+- **Explaining failure logs** — GitHub's own MCP server hands failed-job logs to any agent.
+- **Test-level flakiness** — needs test reports; this stays at job and step level.
+- **CPU or memory sizing** — GitHub exposes no utilisation data.
+- **Money by default** — the unit is hours per week; a reader multiplies by their own rate.
+- **Change-point detection on all cached history** — two machines would print different reports for the same repository and window (S9).
