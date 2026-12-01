@@ -417,7 +417,7 @@ func TestMarkdownFormatter_EscapesPipesInNames(t *testing.T) {
 	result := &analyze.AnalysisResult{
 		Findings: []analyze.Finding{{
 			Type: analyze.TypeFailure, Severity: analyze.SeverityWarning,
-			Detail: analyze.FailureDetail{Workflow: "build|test", FailureRate: 0.2, FailureCount: 2, TotalRuns: 10},
+			Detail: analyze.FailureDetail{Workflow: "build|test", FailureRate: 0.2, FailureCount: 4, TotalRuns: 20},
 		}},
 	}
 	var buf bytes.Buffer
@@ -1198,4 +1198,22 @@ func TestFormats_AChangePointWithoutACommitIsDatedOnly(t *testing.T) {
 	assert.Contains(t, out["markdown"], "`CI / build › Upload logs` since 2026-03-20 —")
 	assert.Contains(t, out["llm"], "(13s -> 1m38s) since 2026-03-20 --")
 	assert.NotContains(t, out["table"], "Commit: the first on")
+}
+
+func TestFormats_AFoldedStepRegressionSaysInHowManyOtherJobsTheStepGotSlower(t *testing.T) {
+	result := richTestResult()
+	for i := range result.Findings {
+		if d, ok := result.Findings[i].Detail.(analyze.ChangePointDetail); ok && result.Findings[i].Type == analyze.TypeStepChangepoint {
+			d.OtherJobs = []analyze.JobRef{{WorkflowName: "CI", JobName: "test"}, {WorkflowName: "Release", JobName: "build"}}
+			result.Findings[i].Detail = d
+		}
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{
+		"table": TableFormatter{pal: &pal}, "markdown": MarkdownFormatter{}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		assert.Contains(t, buf.String(), "CI / build › Upload logs (and 2 other jobs)", name)
+	}
 }
