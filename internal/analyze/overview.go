@@ -167,7 +167,7 @@ func sumJobTime(all []model.RunDetail, inWindow func(*model.WorkflowRun) bool) o
 	sums := overviewSums{workflows: make(map[int64]*overviewTotals), groups: make(map[overviewKey]*overviewTotals)}
 	for i := range all {
 		run := &all[i].Run
-		if run.Conclusion == conclusionSkipped || !inWindow(run) {
+		if neverRan(&all[i]) || !inWindow(run) {
 			continue
 		}
 		workflow := sums.workflows[run.WorkflowID]
