@@ -35,6 +35,7 @@ func (StepChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) (
 	var findings []Finding
 	for _, k := range keys {
 		series[k].since = ac.Lead.Since
+		series[k].defaultBranch = ac.DefaultBranch
 		findings = append(findings, ChangePointAnalyzer{notableOnly: true}.detect(TypeStepChangepoint, ac.WorkflowName(k.workflowID), series[k])...)
 	}
 	return findings, nil

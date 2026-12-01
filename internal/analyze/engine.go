@@ -61,6 +61,8 @@ type WorkflowReliability struct {
 // Engine orchestrates running analyzers over a set of run details.
 type Engine struct {
 	analyzers []Analyzer
+	// DefaultBranch, when set, is the branch a change point takes its commit from.
+	DefaultBranch string
 }
 
 // DefaultAnalyzers returns the standard set of analyzers in their canonical order.
@@ -103,7 +105,7 @@ func (e *Engine) Run(ctx context.Context, details, allDetails []model.RunDetail,
 
 // RunWithLead is Run with the runs before the window handed to change-point detection.
 func (e *Engine) RunWithLead(ctx context.Context, lead Lead, details, allDetails []model.RunDetail, rerunStats map[int64]preprocess.RerunStats, workflowNames map[int64]string) AnalysisResult {
-	ac := &AnalysisContext{Details: details, AllDetails: allDetails, RerunStats: rerunStats, WorkflowNames: workflowNames, Lead: lead}
+	ac := &AnalysisContext{Details: details, AllDetails: allDetails, RerunStats: rerunStats, WorkflowNames: workflowNames, Lead: lead, DefaultBranch: e.DefaultBranch}
 
 	var result AnalysisResult
 	result.Meta = computeMeta(details)
