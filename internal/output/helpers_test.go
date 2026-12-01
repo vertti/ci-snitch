@@ -66,7 +66,7 @@ func TestGroupByType_BucketsEveryTypeAFormatPrints(t *testing.T) {
 	bucketed := 0
 	for _, typ := range analyze.AllTypes {
 		g := groupByType([]analyze.Finding{{Type: typ}})
-		n := len(g.Summaries) + len(g.Steps) + len(g.Pipelines) + len(g.Changepoints) + len(g.Failures)
+		n := len(g.Summaries) + len(g.Steps) + len(g.Pipelines) + len(g.Changepoints) + len(g.StepRegressions) + len(g.Failures)
 		if slices.Contains(jsonOnly, typ) {
 			assert.Zero(t, n, "%s is JSON only", typ)
 			continue
@@ -75,7 +75,7 @@ func TestGroupByType_BucketsEveryTypeAFormatPrints(t *testing.T) {
 		bucketed++
 	}
 	assert.Equal(t, len(analyze.AllTypes)-len(jsonOnly), bucketed)
-	assert.GreaterOrEqual(t, len(analyze.AllTypes), 8, "AllTypes must cover the existing types")
+	assert.GreaterOrEqual(t, len(analyze.AllTypes), 9, "AllTypes must cover the existing types")
 }
 
 func TestIsRegressionSlowdown(t *testing.T) {
