@@ -20,10 +20,13 @@ const (
 	// N steps".
 	dominantStepShare = 0.6
 	// minCostPriorityScore: a workflow below this priority score is not
-	// worth a cost callout (priority findings and suggestions use the same
-	// bar).
+	// worth a cost callout.
 	minCostPriorityScore = 50
 )
+
+// wfJobKey scopes job lookups to their workflow — job names collide across
+// workflows constantly ("build", "test").
+type wfJobKey struct{ wf, job string }
 
 // isRegressionSlowdown reports whether a change point is the kind formatters
 // prioritize: a deduplicated actionable regression that got slower.

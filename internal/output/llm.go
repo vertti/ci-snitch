@@ -47,14 +47,6 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	}
 	llmWriteSteps(w, g.Steps)
 
-	suggestions := buildSuggestions(slices.Concat(g.Changepoints, g.StepRegressions), g.Failures, g.Costs, g.Outliers, g.Steps, g.Pipelines)
-	if len(suggestions) > 0 {
-		_, _ = fmt.Fprint(w, "\n## Suggested Investigations\n\n")
-		for _, s := range suggestions {
-			_, _ = fmt.Fprintf(w, "- %s\n", s)
-		}
-	}
-
 	llmWriteCaveats(w, result.Diagnostics)
 	llmWriteGlossary(w)
 
@@ -228,6 +220,9 @@ func llmWritePipelines(w io.Writer, pipelines []analyze.Finding) {
 			}
 			if stage.Sequential {
 				marker += " [seq]"
+				if stage.PotentialSavings.Std() >= time.Minute {
+					marker += " (~" + fmtDur(stage.PotentialSavings) + "/run if parallel)"
+				}
 			}
 			_, _ = fmt.Fprintf(w, "- %s: %s (%.0f%%, %d jobs)%s\n",
 				stage.Name, fmtDur(stage.Duration), stage.PctOfPipeline, len(stage.Jobs), marker)
@@ -410,160 +405,4 @@ func categoryBreakdown(d *analyze.FailureDetail) string {
 		return "" // single category, not interesting
 	}
 	return fmt.Sprintf(" (%s)", strings.Join(parts, ", "))
-}
-
-func buildSuggestions(changepoints, failures, costs, outliers, steps, pipelines []analyze.Finding) []string {
-	volatileSteps := buildVolatileStepIndex(steps)
-	var suggestions []string
-	suggestions = append(suggestions, suggestFromChangepoints(changepoints)...)
-	suggestions = append(suggestions, suggestFromPipelines(pipelines)...)
-	suggestions = append(suggestions, suggestFromCosts(costs)...)
-	suggestions = append(suggestions, suggestFromOutliers(outliers, volatileSteps)...)
-	suggestions = append(suggestions, suggestFromFailures(failures)...)
-	return suggestions
-}
-
-type volatileStep struct {
-	name       string
-	volatility float64
-}
-
-// wfJobKey scopes job lookups to their workflow — job names collide across
-// workflows constantly ("build", "test").
-type wfJobKey struct{ wf, job string }
-
-func buildVolatileStepIndex(steps []analyze.Finding) map[wfJobKey]volatileStep {
-	index := make(map[wfJobKey]volatileStep)
-	for _, f := range steps {
-		d, ok := f.Detail.(analyze.StepTimingDetail)
-		if !ok {
-			continue
-		}
-		k := wfJobKey{d.WorkflowName, d.JobName}
-		for _, st := range d.Steps {
-			if st.Volatility >= 2.0 {
-				if existing, ok := index[k]; !ok || st.Volatility > existing.volatility {
-					index[k] = volatileStep{st.Name, st.Volatility}
-				}
-			}
-		}
-	}
-	return index
-}
-
-// suggestFromPipelines surfaces sequential stages whose parallelization
-// upper bound is worth a look. Estimate only — dependencies must be checked.
-func suggestFromPipelines(findings []analyze.Finding) []string {
-	var s []string
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.PipelineDetail)
-		if !ok {
-			continue
-		}
-		for _, st := range d.Stages {
-			if st.Sequential && st.PotentialSavings.Std() >= time.Minute {
-				s = append(s, fmt.Sprintf("In %q, stage %q waits for the previous stage — running them in parallel could save up to ~%s per run (verify job dependencies first)",
-					d.Workflow, st.Name, fmtDur(st.PotentialSavings)))
-			}
-		}
-	}
-	return s
-}
-
-func suggestFromChangepoints(findings []analyze.Finding) []string {
-	var s []string
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.ChangePointDetail)
-		if !ok || !isRegressionSlowdown(&d) {
-			continue
-		}
-		hint := ""
-		switch d.CommitKind {
-		case analyze.CommitKindCIConfig:
-			hint = fmt.Sprintf(" — it touched .github/workflows/ (%d files, +%d/-%d), so CI config is the first suspect",
-				d.CommitFilesChanged, d.CommitAdditions, d.CommitDeletions)
-		case analyze.CommitKindCode:
-			hint = fmt.Sprintf(" — application code change (%d files, +%d/-%d)",
-				d.CommitFilesChanged, d.CommitAdditions, d.CommitDeletions)
-		}
-		s = append(s, fmt.Sprintf("What changed in commit %#q (%s) that affected %q?%s",
-			truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"), changePointLabel(&d), hint))
-	}
-	return s
-}
-
-func suggestFromCosts(findings []analyze.Finding) []string {
-	var s []string
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.CostDetail)
-		if !ok || d.PriorityScore < minCostPriorityScore {
-			continue
-		}
-		s = append(s, fmt.Sprintf("%q is a high-cost workflow (%.0f mins/day) -- check for flaky tests, cache misses, or resource contention",
-			d.Workflow, d.DailyRate))
-	}
-	return s
-}
-
-const maxOutlierSuggestions = 5
-
-func suggestFromOutliers(findings []analyze.Finding, volatileSteps map[wfJobKey]volatileStep) []string {
-	var groups []*analyze.OutlierGroupDetail
-	for _, f := range findings {
-		if d, ok := f.Detail.(analyze.OutlierGroupDetail); ok && d.Count >= 5 {
-			groups = append(groups, &d)
-		}
-	}
-	slices.SortStableFunc(groups, func(a, b *analyze.OutlierGroupDetail) int {
-		return cmp.Compare(b.ExcessTotal, a.ExcessTotal)
-	})
-
-	var s []string
-	var tail analyze.Duration
-	for i, d := range groups {
-		if i >= maxOutlierSuggestions {
-			tail += d.ExcessTotal
-			continue
-		}
-		subject := jobLabel(d.WorkflowName, d.JobName)
-		hint := "check for resource contention or flaky infrastructure"
-		if vs, ok := volatileSteps[wfJobKey{d.WorkflowName, d.JobName}]; ok {
-			hint = fmt.Sprintf("step %q is %.1fx volatile and likely the cause", vs.name, vs.volatility)
-		}
-		s = append(s, fmt.Sprintf("%q has %d outliers, %s over the median in total (worst %s) -- %s",
-			subject, d.Count, fmtDur(d.ExcessTotal), fmtDur(d.WorstDuration), hint))
-	}
-	if more := len(groups) - maxOutlierSuggestions; more > 0 {
-		s = append(s, fmt.Sprintf("%d more have recurring outliers, %s over their medians in total", more, fmtDur(tail)))
-	}
-	return s
-}
-
-func suggestFromFailures(findings []analyze.Finding) []string {
-	var s []string
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.FailureDetail)
-		if !ok || d.FailureRate < 0.1 {
-			continue
-		}
-		var conclusionHint string
-		maxConclusion := ""
-		maxCount := 0
-		for c, n := range d.ByConclusion {
-			// Lexicographic tie-break: map order must not decide the hint.
-			if n > maxCount || (n == maxCount && (maxConclusion == "" || c < maxConclusion)) {
-				maxCount = n
-				maxConclusion = c
-			}
-		}
-		switch maxConclusion {
-		case "cancelled":
-			conclusionHint = " (mostly cancelled -- check for timeout issues or manual cancellations)"
-		case "timed_out":
-			conclusionHint = " (timed out -- likely hanging test or resource exhaustion)"
-		}
-		s = append(s, fmt.Sprintf("%q has %.0f%% failure rate%s",
-			d.Workflow, d.FailureRate*100, conclusionHint))
-	}
-	return s
 }

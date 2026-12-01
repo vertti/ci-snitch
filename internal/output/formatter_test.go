@@ -385,40 +385,6 @@ func TestLLM_CategoryBreakdownDeterministic(t *testing.T) {
 		"ties break lexicographically")
 }
 
-func TestLLM_ConclusionHintDeterministic(t *testing.T) {
-	findings := []analyze.Finding{{
-		Type: analyze.TypeFailure,
-		Detail: analyze.FailureDetail{
-			Workflow: "CI", FailureRate: 0.3,
-			ByConclusion: map[string]int{"cancelled": 3, "timed_out": 3},
-		},
-	}}
-	first := suggestFromFailures(findings)
-	for range 50 {
-		require.Equal(t, first, suggestFromFailures(findings),
-			"a tied conclusion max-pick must not flap between runs")
-	}
-}
-
-func TestLLM_VolatileStepIndexKeyedByWorkflow(t *testing.T) {
-	// Same job name in two workflows: workflow A's volatile step must not be
-	// attributed to workflow B's outliers.
-	steps := []analyze.Finding{
-		{Type: "step", Detail: analyze.StepTimingDetail{
-			WorkflowName: "A", JobName: "build",
-			Steps: []analyze.StepSummary{{Name: "docker build", Volatility: 3.8}},
-		}},
-		{Type: "step", Detail: analyze.StepTimingDetail{
-			WorkflowName: "B", JobName: "build",
-			Steps: []analyze.StepSummary{{Name: "npm install", Volatility: 2.5}},
-		}},
-	}
-	idx := buildVolatileStepIndex(steps)
-	require.Len(t, idx, 2, "same-named jobs in different workflows must not share an entry")
-	assert.Equal(t, "docker build", idx[wfJobKey{"A", "build"}].name)
-	assert.Equal(t, "npm install", idx[wfJobKey{"B", "build"}].name)
-}
-
 func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
 	result := richTestResult()
 	result.Diagnostics = []diag.Diagnostic{
@@ -436,9 +402,7 @@ func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
 }
 
 func TestLLM_CostPriorityRequiresMeaningfulScore(t *testing.T) {
-	// [COST] priorities included the top-3 workflows regardless of magnitude
-	// while suggestions gate on PriorityScore >= 50 — a 2-minute-a-day
-	// workflow is not a priority finding.
+	// A 2-minute-a-day workflow is not a priority finding.
 	result := &analyze.AnalysisResult{
 		Findings: []analyze.Finding{{
 			Type: analyze.TypeCost, Severity: analyze.SeverityInfo,
@@ -584,7 +548,8 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 	assert.Contains(t, out, "[COST]")
 	assert.Contains(t, out, "Workflow Summaries")
 	assert.Contains(t, out, "Raw Data")
-	assert.Contains(t, out, "Suggested Investigations")
+	assert.NotContains(t, out, "Suggested Investigations")
+	assert.Contains(t, out, "- deploy-stage: 12m (60%, 1 jobs) [critical] [seq] (~8m/run if parallel)")
 }
 
 func TestGroupByType(t *testing.T) {
@@ -897,46 +862,6 @@ func TestTableFormatter_TriageRowDoesNotCallFailingWorkflowsFlaky(t *testing.T) 
 	assert.NotContains(t, buf.String(), "Flaky:")
 }
 
-func outlierGroup(job string, count int, excess, worst time.Duration) analyze.Finding {
-	return analyze.Finding{
-		Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning, Title: "Outliers in CI / " + job,
-		Detail: analyze.OutlierGroupDetail{
-			WorkflowName: "CI", JobName: job, Count: count, ExcessTotal: dur(excess),
-			WorstDuration: dur(worst), WorstPercentile: 99, MaxSeverity: analyze.SeverityWarning,
-		},
-	}
-}
-
-func TestLLMFormatter_OutlierSuggestionsRankByTimeLostAndCutTheTail(t *testing.T) {
-	result := &analyze.AnalysisResult{Findings: []analyze.Finding{
-		outlierGroup("lint", 20, 40*time.Second, 16*time.Second),
-		outlierGroup("e2e", 13, 55*time.Minute, 10*time.Minute),
-		outlierGroup("unit", 9, 12*time.Minute, 7*time.Minute),
-		outlierGroup("build", 8, 30*time.Minute, 9*time.Minute),
-		outlierGroup("deploy", 5, 3*time.Hour, time.Hour),
-		outlierGroup("docs", 7, 2*time.Minute, 28*time.Second),
-		outlierGroup("scan", 6, 5*time.Minute, 4*time.Minute),
-		outlierGroup("rare", 2, 9*time.Hour, 5*time.Hour),
-	}}
-
-	var buf bytes.Buffer
-	require.NoError(t, LLMFormatter{}.Format(&buf, result))
-	out := buf.String()
-
-	order := []string{`"CI / deploy" has 5 outliers`, `"CI / e2e" has 13 outliers`, `"CI / build" has 8 outliers`, `"CI / unit" has 9 outliers`, `"CI / scan" has 6 outliers`}
-	last := -1
-	for _, want := range order {
-		at := strings.Index(out, want)
-		require.Greater(t, at, last, "%s is missing or out of order", want)
-		last = at
-	}
-	assert.Contains(t, out, `"CI / deploy" has 5 outliers, 3h0m over the median in total (worst 1h0m)`)
-	assert.NotContains(t, out, `"CI / lint" has`)
-	assert.NotContains(t, out, `"CI / docs" has`)
-	assert.NotContains(t, out, `"CI / rare" has`)
-	assert.Contains(t, out, "2 more have recurring outliers, 2m40s over their medians in total")
-}
-
 func stepTotalsResult() *analyze.AnalysisResult {
 	r := testResult()
 	r.StepTotals = []analyze.StepTotal{
@@ -1008,14 +933,6 @@ func TestFormatters_NameTheWorkflowOfAJobWithAChangePoint(t *testing.T) {
 		assert.Regexp(t, `(▲|REGRESSION)\W+(\+60%\W+in\W+)?CI / build`, buf.String(), name)
 		assert.Regexp(t, `(▲|REGRESSION)\W+(\+60%\W+in\W+)?Release / build`, buf.String(), name)
 	}
-}
-
-func TestLLMFormatter_SuggestionsNameTheWorkflowOfAJob(t *testing.T) {
-	var buf bytes.Buffer
-	require.NoError(t, LLMFormatter{}.Format(&buf, sameJobNameInTwoWorkflows()))
-
-	assert.Contains(t, buf.String(), `that affected "Release / build"?`)
-	assert.Contains(t, buf.String(), `"Release / build" has 5 outliers`)
 }
 
 func regressionAndRevertedShift() *analyze.AnalysisResult {
@@ -1211,12 +1128,11 @@ func TestFormatters_ListStepRegressionsLargestFirst(t *testing.T) {
 	}
 }
 
-func TestLLMFormatter_StepRegressionsAreTaggedAndAskAboutTheirCommit(t *testing.T) {
+func TestLLMFormatter_StepRegressionsAreTagged(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, LLMFormatter{}.Format(&buf, stepRegressionResult()))
 
 	assert.Contains(t, buf.String(), "- **[STEP REGRESSION]** CI / build › Upload logs: +654% (13s -> 1m38s) at commit `aabbccdd` on 2026-03-15")
-	assert.Contains(t, buf.String(), `that affected "CI / build › Upload logs"?`)
 	assert.NotContains(t, buf.String(), "No critical findings")
 }
 

@@ -22,7 +22,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile
 - **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary
 - **Matrix job grouping** — collapses matrix variants into aggregate stats
-- **LLM-ready output** — `--format llm` produces a briefing with context, prioritized findings, investigation prompts, and structured JSON that Claude Code or similar tools can act on immediately
+- **LLM-ready output** — `--format llm` produces a briefing with context, prioritized findings, and structured JSON that Claude Code or similar tools can act on immediately
 - **Multiple formats** — table (ANSI), JSON, markdown, and LLM
 - **Local SQLite cache** — completed runs cached permanently, incremental fetches only
 
