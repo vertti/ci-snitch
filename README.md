@@ -68,6 +68,8 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 **Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary. Reported in JSON (`outlier` findings), not in the table or markdown.
 
+The table, markdown and briefing leave out failure, pipeline and step lines for a workflow or job with fewer than 20 runs in the window, where a rate or a median moves with a single run. A workflow with fewer runs still gets its failure line once three of them failed. JSON has every finding.
+
 ## Output formats
 
 ```bash
