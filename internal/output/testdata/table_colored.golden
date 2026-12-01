@@ -30,12 +30,12 @@
   [1mCI[0m  [33m15%[0m  [2m(15/100 runs)[0m  [2mcancelled: 5, failure: 10, retried: 3 (0 then passed, +4 attempts)[0m
 
 [2m── Change Points (1) ──[0m
-  [2mDIR     JOB    CHANGE         BEFORE  AFTER  DATE        COMMIT            STATUS[0m
-  [31m▲[0m  build  [31m+25%[0m  5m      6m15s  2026-04-01  [2maabbccdd[0m  
+  [2mDIR[0m  [2mJOB[0m    [2mCHANGE[0m  [2mBEFORE[0m  [2mAFTER[0m  [2mDATE[0m        [2mCOMMIT[0m    [2mSTATUS[0m
+  [31m▲[0m    build  [31m+25%[0m    5m      6m15s  2026-04-01  [2maabbccdd[0m  
 
 [2m── Step Regressions (1) ──[0m
-  [2mDIR     JOB                       CHANGE          BEFORE  AFTER  DATE        COMMIT            STATUS[0m
-  [31m▲[0m  CI / build › Upload logs  [31m+654%[0m  13s     1m38s  2026-03-20  [2mccddeeff[0m  [32m✓ 22 runs[0m
+  [2mDIR[0m  [2mJOB[0m                       [2mCHANGE[0m  [2mBEFORE[0m  [2mAFTER[0m  [2mDATE[0m        [2mCOMMIT[0m    [2mSTATUS[0m
+  [31m▲[0m    CI / build › Upload logs  [31m+654%[0m   13s     1m38s  2026-03-20  [2mccddeeff[0m  [32m✓ 22 runs[0m
 
 
 [2m50 runs analyzed[0m (2026-03-01 to 2026-04-01)
