@@ -82,17 +82,21 @@ func TestPushWait_CountsOnlyPushesOffTheDefaultBranchThatRanToTheEnd(t *testing.
 	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100}}, wait.Last)
 }
 
-func TestPushWait_ARunThatNeverGotAJobIsNotPartOfThePush(t *testing.T) {
+func TestPushWait_APushWithARunThatNeverGotAJobDoesNotCount(t *testing.T) {
 	neverApproved := pushRun(2, "a", time.Second, 3*time.Hour)
 	neverApproved.Run.Conclusion, neverApproved.Jobs = "failure", nil
 	alone := pushRun(1, "b", time.Hour, 4*time.Hour)
 	alone.Run.Conclusion, alone.Jobs = "action_required", nil
 
-	wait := pushWaitOf(pushRun(1, "a", 0, 5*time.Minute), neverApproved, alone)
+	wait := pushWaitOf(
+		pushRun(1, "a", 0, 5*time.Minute), neverApproved,
+		alone,
+		pushRun(1, "c", 2*time.Hour, 2*time.Hour+8*time.Minute),
+	)
 
 	require.NotNil(t, wait)
 	assert.Equal(t, 1, wait.Pushes)
-	assert.Equal(t, Duration(5*time.Minute), wait.P50)
+	assert.Equal(t, Duration(8*time.Minute), wait.P50)
 }
 
 func TestPushWait_IsLeftOutWithoutADefaultBranchOrAPush(t *testing.T) {

@@ -34,8 +34,9 @@ type PushWaitLast struct {
 const burstWindow = 120 * time.Second
 
 // pushWait measures the pushes off the default branch that ran to the end. A
-// push with a cancelled run was superseded, so nobody waited for it, and a
-// run without a job never ran: a fork's pull request that got no approval.
+// push with a cancelled run was superseded, so nobody waited for it, and one
+// with a run that never got a job did not run: a fork's pull request waiting
+// for approval.
 // ponytail: a branch force-pushed back to a commit it held before counts as a
 // re-trigger of that commit, not as a push.
 func pushWait(ac *AnalysisContext) *PushWait {
@@ -44,17 +45,17 @@ func pushWait(ac *AnalysisContext) *PushWait {
 	}
 	type commit struct{ sha, branch string }
 	var order []commit
-	runsOf := make(map[commit][]*model.WorkflowRun)
+	runsOf := make(map[commit][]*model.RunDetail)
 	for i := range ac.AllDetails {
 		run := &ac.AllDetails[i].Run
-		if len(ac.AllDetails[i].Jobs) == 0 || !startsAPush(run, ac.DefaultBranch) {
+		if !startsAPush(run, ac.DefaultBranch) {
 			continue
 		}
 		key := commit{run.HeadSHA, run.HeadBranch}
 		if runsOf[key] == nil {
 			order = append(order, key)
 		}
-		runsOf[key] = append(runsOf[key], run)
+		runsOf[key] = append(runsOf[key], &ac.AllDetails[i])
 	}
 
 	var waits []float64
@@ -111,15 +112,16 @@ type workflowEnd struct {
 
 // firstBurst returns when each workflow of a commit's push ended, the last
 // first, and when the push's first run was created. ok is false for a push
-// that was cancelled or has no run with an end.
-func firstBurst(ac *AnalysisContext, runs []*model.WorkflowRun) (ends []workflowEnd, pushed time.Time, ok bool) {
-	pushed = slices.MinFunc(runs, func(a, b *model.WorkflowRun) int { return a.CreatedAt.Compare(b.CreatedAt) }).CreatedAt
+// that did not run to the end.
+func firstBurst(ac *AnalysisContext, runs []*model.RunDetail) (ends []workflowEnd, pushed time.Time, ok bool) {
+	pushed = slices.MinFunc(runs, func(a, b *model.RunDetail) int { return a.Run.CreatedAt.Compare(b.Run.CreatedAt) }).Run.CreatedAt
 	endOf := make(map[int64]time.Time)
-	for _, run := range runs {
+	for _, d := range runs {
+		run := &d.Run
 		if run.CreatedAt.Sub(pushed) > burstWindow {
 			continue
 		}
-		if run.Conclusion == conclusionCancelled {
+		if run.Conclusion == conclusionCancelled || len(d.Jobs) == 0 {
 			return nil, pushed, false
 		}
 		if run.UpdatedAt.After(endOf[run.WorkflowID]) {
