@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 
@@ -36,9 +37,11 @@ const burstWindow = 120 * time.Second
 // pushWait measures the pushes off the default branch that ran to the end. A
 // push with a cancelled run was superseded, so nobody waited for it, and one
 // with a run that never got a job did not run: a fork's pull request waiting
-// for approval.
+// for approval. A push that started before the window is left out; the runs
+// read before the window show which ones did.
 // ponytail: a branch force-pushed back to a commit it held before counts as a
-// re-trigger of that commit, not as a push.
+// re-trigger of that commit, and a run that failed to hydrate cannot veto its
+// push.
 func pushWait(ac *AnalysisContext) *PushWait {
 	if ac.DefaultBranch == "" {
 		return nil
@@ -46,8 +49,9 @@ func pushWait(ac *AnalysisContext) *PushWait {
 	type commit struct{ sha, branch string }
 	var order []commit
 	runsOf := make(map[commit][]*model.RunDetail)
-	for i := range ac.AllDetails {
-		run := &ac.AllDetails[i].Run
+	all := slices.Concat(ac.Lead.AllDetails, ac.AllDetails)
+	for i := range all {
+		run := &all[i].Run
 		if !startsAPush(run, ac.DefaultBranch) {
 			continue
 		}
@@ -55,15 +59,15 @@ func pushWait(ac *AnalysisContext) *PushWait {
 		if runsOf[key] == nil {
 			order = append(order, key)
 		}
-		runsOf[key] = append(runsOf[key], &ac.AllDetails[i])
+		runsOf[key] = append(runsOf[key], &all[i])
 	}
 
 	var waits []float64
-	last := make(map[string]int)
-	leads := make(map[string][]float64)
+	last := make(map[int64]int)
+	leads := make(map[int64][]float64)
 	for _, key := range order {
-		ends, pushed, ok := firstBurst(ac, runsOf[key])
-		if !ok {
+		ends, pushed, ok := firstBurst(runsOf[key])
+		if !ok || pushed.Before(ac.Lead.Since) {
 			continue
 		}
 		waits = append(waits, ends[0].at.Sub(pushed).Seconds())
@@ -81,15 +85,16 @@ func pushWait(ac *AnalysisContext) *PushWait {
 		P50:    Duration(stats.Percentile(waits, 50) * float64(time.Second)),
 		P90:    Duration(stats.Percentile(waits, 90) * float64(time.Second)),
 	}
-	for workflow, pushes := range last {
+	ids := slices.Sorted(maps.Keys(last))
+	slices.SortStableFunc(ids, func(a, b int64) int {
+		return cmp.Or(cmp.Compare(last[b], last[a]), cmp.Compare(ac.WorkflowName(a), ac.WorkflowName(b)))
+	})
+	for _, id := range ids {
 		wait.Last = append(wait.Last, PushWaitLast{
-			Workflow: workflow, Pushes: pushes, PctOfPushes: float64(pushes) / float64(len(waits)) * 100,
-			Lead: Duration(stats.Median(leads[workflow]) * float64(time.Second)),
+			Workflow: ac.WorkflowName(id), Pushes: last[id], PctOfPushes: float64(last[id]) / float64(len(waits)) * 100,
+			Lead: Duration(stats.Median(leads[id]) * float64(time.Second)),
 		})
 	}
-	slices.SortFunc(wait.Last, func(a, b PushWaitLast) int {
-		return cmp.Or(cmp.Compare(b.Pushes, a.Pushes), cmp.Compare(a.Workflow, b.Workflow))
-	})
 	return wait
 }
 
@@ -106,14 +111,14 @@ func startsAPush(run *model.WorkflowRun, defaultBranch string) bool {
 }
 
 type workflowEnd struct {
-	workflow string
+	workflow int64
 	at       time.Time
 }
 
 // firstBurst returns when each workflow of a commit's push ended, the last
 // first, and when the push's first run was created. ok is false for a push
 // that did not run to the end.
-func firstBurst(ac *AnalysisContext, runs []*model.RunDetail) (ends []workflowEnd, pushed time.Time, ok bool) {
+func firstBurst(runs []*model.RunDetail) (ends []workflowEnd, pushed time.Time, ok bool) {
 	pushed = slices.MinFunc(runs, func(a, b *model.RunDetail) int { return a.Run.CreatedAt.Compare(b.Run.CreatedAt) }).Run.CreatedAt
 	endOf := make(map[int64]time.Time)
 	for _, d := range runs {
@@ -124,12 +129,16 @@ func firstBurst(ac *AnalysisContext, runs []*model.RunDetail) (ends []workflowEn
 		if run.Conclusion == conclusionCancelled || len(d.Jobs) == 0 {
 			return nil, pushed, false
 		}
-		if run.UpdatedAt.After(endOf[run.WorkflowID]) {
-			endOf[run.WorkflowID] = run.UpdatedAt
+		end := lastJobEnd(d.Jobs)
+		if end.IsZero() {
+			return nil, pushed, false
+		}
+		if end.After(endOf[run.WorkflowID]) {
+			endOf[run.WorkflowID] = end
 		}
 	}
 	for id, at := range endOf {
-		ends = append(ends, workflowEnd{ac.WorkflowName(id), at})
+		ends = append(ends, workflowEnd{id, at})
 	}
 	if len(ends) == 0 {
 		return nil, pushed, false
@@ -138,4 +147,16 @@ func firstBurst(ac *AnalysisContext, runs []*model.RunDetail) (ends []workflowEn
 		return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.workflow, b.workflow))
 	})
 	return ends, pushed, true
+}
+
+// lastJobEnd is when the last of the jobs completed, or zero when none has a
+// completion time. A run's UpdatedAt moves on later events and is no end.
+func lastJobEnd(jobs []model.Job) time.Time {
+	var end time.Time
+	for i := range jobs {
+		if jobs[i].CompletedAt.After(end) {
+			end = jobs[i].CompletedAt
+		}
+	}
+	return end
 }

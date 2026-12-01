@@ -21,7 +21,7 @@ func pushRun(workflowID int64, sha string, created, ended time.Duration) model.R
 			Status: "completed", Conclusion: conclusionSuccess, RunAttempt: 1,
 			CreatedAt: pushBase.Add(created), StartedAt: pushBase.Add(created), UpdatedAt: pushBase.Add(ended),
 		},
-		Jobs: []model.Job{{Name: "build"}},
+		Jobs: []model.Job{{Name: "build", StartedAt: pushBase.Add(created), CompletedAt: pushBase.Add(ended)}},
 	}
 }
 
@@ -117,4 +117,49 @@ func TestEngine_ReportsPushWaitWhenTheDefaultBranchIsKnown(t *testing.T) {
 	known := engine.Run(t.Context(), runs, runs, nil, nil)
 	require.NotNil(t, known.PushWait)
 	assert.Equal(t, 1, known.PushWait.Pushes)
+}
+
+func TestPushWait_EndsWhenTheLastJobEndsNotWhenTheRunWasLastUpdated(t *testing.T) {
+	lint := pushRun(2, "a", 10*time.Second, 2*time.Minute)
+	lint.Run.UpdatedAt = pushBase.Add(24 * time.Hour)
+
+	wait := pushWaitOf(pushRun(1, "a", 0, 5*time.Minute), lint)
+
+	require.NotNil(t, wait)
+	assert.Equal(t, Duration(5*time.Minute), wait.P50)
+	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100, Lead: Duration(3 * time.Minute)}}, wait.Last)
+}
+
+func TestPushWait_APushThatStartedBeforeTheWindowDoesNotCount(t *testing.T) {
+	since := pushBase.Add(time.Minute)
+	before := pushRun(1, "a", 50*time.Second, 20*time.Minute)
+	after := pushRun(2, "a", 70*time.Second, 5*time.Minute)
+	inside := pushRun(1, "b", time.Hour, time.Hour+6*time.Minute)
+
+	wait := pushWait(&AnalysisContext{
+		AllDetails: []model.RunDetail{after, inside}, WorkflowNames: map[int64]string{1: "CI", 2: "Lint"}, DefaultBranch: "main",
+		Lead: Lead{AllDetails: []model.RunDetail{before}, Since: since},
+	})
+
+	require.NotNil(t, wait)
+	assert.Equal(t, 1, wait.Pushes)
+	assert.Equal(t, Duration(6*time.Minute), wait.P50)
+}
+
+func TestPushWait_WorkflowsThatShareANameAreCountedApart(t *testing.T) {
+	ac := &AnalysisContext{
+		AllDetails: []model.RunDetail{
+			pushRun(1, "a", 0, 5*time.Minute), pushRun(2, "a", 0, 2*time.Minute),
+			pushRun(1, "b", time.Hour, time.Hour+2*time.Minute), pushRun(2, "b", time.Hour, time.Hour+6*time.Minute),
+		},
+		WorkflowNames: map[int64]string{1: "CI", 2: "CI"}, DefaultBranch: "main",
+	}
+
+	wait := pushWait(ac)
+
+	require.NotNil(t, wait)
+	assert.ElementsMatch(t, []PushWaitLast{
+		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(3 * time.Minute)},
+		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(4 * time.Minute)},
+	}, wait.Last)
 }
