@@ -1023,3 +1023,25 @@ func TestRun_WithoutTheDefaultBranchAChangePointNamesTheRunWhereItStarts(t *test
 	require.NotEmpty(t, res.Diagnostics)
 	assert.Contains(t, res.Diagnostics[len(res.Diagnostics)-1].Message+res.Diagnostics[0].Message, "default branch")
 }
+
+func TestRun_CancelledWhileReadingTheDefaultBranchIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	f := fetcherFor(shiftOffTheDefaultBranch(testBase)...)
+	f.defaultBranchErr = context.Canceled
+	f.cancelDuringHydration = nil
+	svc := &Service{Client: cancelOnDefaultBranch{f, cancel}, Prog: output.NewProgress()}
+
+	_, err := svc.Run(ctx, &Options{Repo: "example-org/example-repo", Since: testBase, Now: testBase.Add(72 * time.Hour)})
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+type cancelOnDefaultBranch struct {
+	*fakeFetcher
+	cancel context.CancelFunc
+}
+
+func (c cancelOnDefaultBranch) DefaultBranch(context.Context) (string, error) {
+	c.cancel()
+	return "", context.Canceled
+}

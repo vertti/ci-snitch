@@ -52,6 +52,19 @@ type ChangePointDetail struct {
 // DetailType implements FindingDetail.
 func (ChangePointDetail) DetailType() string { return TypeChangepoint }
 
+// datedCommit is the date of a change point followed by the commit it names,
+// if any.
+func datedCommit(date time.Time, commit, branch string) string {
+	at := date.Format("2006-01-02")
+	switch {
+	case commit == "":
+		return at
+	case branch != "":
+		return fmt.Sprintf("%s (first on %s at %s)", at, branch, commit[:min(8, len(commit))])
+	}
+	return fmt.Sprintf("%s (commit %s)", at, commit[:min(8, len(commit))])
+}
+
 // firstCommitOn is the head commit of the first of the runs made on the
 // branch, or "" when none was. A pull request's run carries the name of the
 // branch it comes from, which in a fork is often the default branch's.
@@ -231,10 +244,9 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 			Type:     findingType,
 			Severity: severity,
 			Title:    s.title(direction),
-			Description: fmt.Sprintf("%.0f%% change at %s (commit %s), before: %s, after: %s (p=%.4f)",
+			Description: fmt.Sprintf("%.0f%% change at %s, before: %s, after: %s (p=%.4f)",
 				pctChange,
-				run.CreatedAt.Format("2006-01-02"),
-				run.HeadSHA[:min(8, len(run.HeadSHA))],
+				datedCommit(run.CreatedAt, commit, commitBranch),
 				(time.Duration(beforeMean * float64(time.Second))).Round(time.Second),
 				(time.Duration(afterMean * float64(time.Second))).Round(time.Second),
 				pValue),

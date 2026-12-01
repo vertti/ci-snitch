@@ -177,11 +177,11 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// Run analysis
 	analyzeStart := time.Now()
 	engine := analyze.NewEngine(analyze.DefaultAnalyzers()...)
-	defaultBranch, err := s.Client.DefaultBranch(ctx)
+	defaultBranch, branchDiags, err := s.defaultBranch(ctx)
 	if err != nil {
-		pipelineDiags = append(pipelineDiags, diag.Errorf(diag.KindNetwork, "global", err,
-			"could not read the default branch, so a change point names the commit of the run where it starts: %v", err))
+		return analyze.AnalysisResult{}, err
 	}
+	pipelineDiags = append(pipelineDiags, branchDiags...)
 	engine.DefaultBranch = defaultBranch
 	workflowNames := make(map[int64]string, len(workflows))
 	for _, wf := range workflows {
@@ -216,6 +216,21 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	}
 
 	return result, nil
+}
+
+// defaultBranch reads the repository's default branch. A failed request is
+// a diagnostic, and a change point then names the commit of the run where it
+// starts; a cancelled scan is an error.
+func (s *Service) defaultBranch(ctx context.Context) (string, []diag.Diagnostic, error) {
+	branch, err := s.Client.DefaultBranch(ctx)
+	if ctx.Err() != nil {
+		return "", nil, ctx.Err()
+	}
+	if err != nil {
+		return "", []diag.Diagnostic{diag.Errorf(diag.KindNetwork, "global", err,
+			"could not read the default branch, so a change point names the commit of the run where it starts: %v", err)}, nil
+	}
+	return branch, nil, nil
 }
 
 // fetchLead adds the runs before the window to the list of each workflow that
