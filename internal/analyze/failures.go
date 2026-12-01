@@ -207,11 +207,12 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 	return wfStats
 }
 
-// startedAfterAnotherFailure reports whether another failed job of the run
-// had finished by the time job j started.
+// startedAfterAnotherFailure reports whether a failed job of the run that
+// started before job j had finished by the time j started.
 func startedAfterAnotherFailure(jobs []model.Job, j int) bool {
 	for k := range jobs {
-		if k != j && jobs[k].Conclusion == conclusionFailure && !jobs[k].CompletedAt.IsZero() && !jobs[k].CompletedAt.After(jobs[j].StartedAt) {
+		if jobs[k].Conclusion == conclusionFailure && jobs[k].StartedAt.Before(jobs[j].StartedAt) &&
+			!jobs[k].CompletedAt.IsZero() && !jobs[k].CompletedAt.After(jobs[j].StartedAt) {
 			return true
 		}
 	}

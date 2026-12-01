@@ -527,3 +527,15 @@ func TestFailureAnalyzer_JobsThatFailedSideBySideBothRank(t *testing.T) {
 	assert.Len(t, d.FailingSteps, 2)
 	assert.Empty(t, d.LaterFailingSteps)
 }
+
+func TestFailureAnalyzer_JobsThatFailedInTheSameSecondBothRank(t *testing.T) {
+	d := failureDetailOf(t, func(start time.Time) []model.Job {
+		return []model.Job{
+			failedJob("compile", "Build", start, start),
+			failedJob("test", "Run tests", start, start),
+		}
+	})
+
+	assert.Len(t, d.FailingSteps, 2)
+	assert.Empty(t, d.LaterFailingSteps)
+}
