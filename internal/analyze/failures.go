@@ -200,13 +200,14 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 
 // neverRan reports a run that executed nothing: a skipped one, or one that
 // ended as failed or waiting for approval without a single job, which is what
-// a fork's pull request leaves when nobody approves its workflows.
+// a fork's pull request leaves when nobody approves its workflows. A run
+// whose jobs could not be read is not known to have run nothing.
 func neverRan(d *model.RunDetail) bool {
 	switch d.Run.Conclusion {
 	case conclusionSkipped:
 		return true
 	case conclusionFailure, "action_required":
-		return len(d.Jobs) == 0
+		return len(d.Jobs) == 0 && !d.Truncated
 	}
 	return false
 }

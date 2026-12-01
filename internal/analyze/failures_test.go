@@ -521,3 +521,16 @@ func TestFailureAnalyzer_AWorkflowThatCouldNotStartIsAFailureThoughItHasNoJob(t 
 	assert.Equal(t, 10, d.TotalRuns)
 	assert.Equal(t, 1, d.FailureCount)
 }
+
+func TestFailureAnalyzer_AFailedRunWhoseJobsWereNotReadStillCounts(t *testing.T) {
+	details := makeConclusionDetails(map[string]int{conclusionSuccess: 9})
+	truncated := withoutJobs(conclusionFailure, 1, 2000)
+	truncated[0].Truncated = true
+	details = append(details, truncated...)
+
+	reliability := workflowReliability(&AnalysisContext{AllDetails: details})
+
+	require.Len(t, reliability, 1)
+	assert.Equal(t, 10, reliability[0].TotalRuns)
+	assert.Equal(t, 1, reliability[0].FailureCount)
+}
