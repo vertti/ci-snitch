@@ -410,89 +410,96 @@ Target, decided 2026-11-30:
 - What leaves the table, markdown and briefing stays in JSON.
 - Agents get the same lines and a SKILL.md. No MCP server.
 
-Every S PR, on top of the verification gate: a failing test first; the line counts of the three formats on both sample scans before and after, in the PR; README lines about a removed section change in the same PR. The PRs of a phase are serial, because they share the four golden files. Phase A changes no JSON: findings per type and `--fail-on` exit codes are the same before and after.
+Every S PR, on top of the verification gate: a failing test first; README lines about a removed section change in the same PR. The PRs of a phase are serial, because they share the four golden files. Phase A changes no JSON: findings per type and `--fail-on` exit codes are the same before and after.
 
 ### Phase A: cut (formatters only)
 
 Expected on the private scan, summed from the section sizes: table 250 → about 160, briefing 187 → about 130, markdown 714 → about 300.
 
-### S1. Suggested Investigations leaves the briefing [XS]
+### S1. Suggested Investigations leaves the briefing [XS] ✅ done (#266)
 - 26 lines. Each restates a finding listed above it as a question: "what changed in commit X", "is a high-cost workflow", "has N outliers", "has N% failure rate". Remove `buildSuggestions` and its helpers. The one thing only this section said, which step is behind a job's outliers, returns in S16 with a measured cost.
 
-### S2. Outliers leave the table and markdown [XS]
+### S2. Outliers leave the table and markdown [XS] ✅ done (#267)
 - 49 and 51 lines: 47 groups ordered by worst duration, down to a 6-second job. After S1 no human format reads outlier findings.
 
-### S3a. Runner Sizing leaves the table, markdown and briefing [XS]
+### S3a. Runner Sizing leaves the table, markdown and briefing [XS] ✅ done (#270)
 - The heuristic sees duration and core count, and GitHub exposes no CPU or memory data. On the sample it called a 22-minute job that waits on a cloud API undersized (R11).
 
-### S3b. Cost leaves the table, markdown and briefing [XS]
+### S3b. Cost leaves the table, markdown and briefing [XS] ✅ done (#271)
 - 59% of cached jobs have no runner label, because GraphQL hydration carries none, and are priced at 1x whatever they ran on. Third-party labels are 1x by design (R8). Runner hours per week (S7) take its place; priced cost returns with S21.
 
-### S4. A series under 20 runs prints no failure, pipeline or step line [S]
+### S4. A series under 20 runs prints no failure, pipeline or step line [S] ✅ done (#277)
+- As shipped: a failure finding of a workflow with three or more failed runs still prints under 20 runs, so one that failed 17 of 19 runs is not hidden. The failure analyzer's own minimum of five runs still applies.
 - One failure in five runs reads "systematic, 20%". The analyzer minimums are 3 to 5 runs. One threshold in `groupByType`, which all three formats read. `--fail-on failure-rate` reads `reliability` and does not change.
 
-### S5a. Oscillating jobs become one line [S]
+### S5a. Oscillating jobs become one line [S] ✅ done (#272)
 - 18 lines in the table and 19 in the briefing say that 14 jobs are too volatile to judge. One line with the count.
 
-### S5b. Glossary, volatility labels and p-values leave the human formats [S]
+### S5b. Glossary, volatility labels and p-values leave the human formats [S] ✅ done (#273)
 - The glossary defines words the report itself introduced. The "Unpredictable" triage row, the volatility column and the p-value on change-point lines go with it.
 
-### S6. Markdown lists step timing for the five largest jobs [XS]
+### S6. Markdown lists step timing for the five largest jobs [XS] ✅ done (#274)
 - 362 of the 714 lines: markdown prints every job where the table and briefing print five.
 
 ### Phase B: one unit, one list
 
 New numbers are computed once in `internal/analyze` as result-level lists, beside `reliability` and `step_totals`, and the three formats print the same rows. JSON gains fields and loses none; S9a is the exception, it changes which change points are found.
 
-### S7a. `overview` in JSON [M]
+### S7a. `overview` in JSON [M] ✅ done (#268)
 - Per workflow: runs per week over every run that executed (success, failure, cancelled), typical and slow wall-clock of the successful ones, runner hours per week summed over the jobs of all runs, share of the total. Workflows under 1% fold into one row. Two totals: job time in cancelled runs and in failed runs.
 - A workflow that holds over half of all job time is listed by job group instead: the calling job of a reusable workflow, otherwise the job name without its matrix values. On nine of the twelve repositories one workflow holds 55% to 100% of the job time, and on godot and prometheus the overview by workflow is one row. By job group the largest row holds 17% to 62%, in 5 to 18 rows.
 - Done when the order equals the job-time order an independent script computes from the cache.
 
-### S7b. The three formats print the overview [S]
+### S7b. The three formats print the overview [S] ✅ done (#275)
 - Replaces the workflow rows of the summary and prints the ten largest rows; the rest fold into one. Job rows under a workflow stay until `show` has them (S13).
 
-### S9a. A shift is judged from the runs around it [M]
+### S9a. A shift is judged from the runs around it [M] ✅ done (#269)
 - Today the baseline and the noise come from the first five runs of a series, and both are reset after each shift, so a longer history moves shifts that lie weeks later. Replace the detector: for each run, a rank-sum z of at most 20 runs before it against at most 20 after; a shift is a run with z of 3.5 or more that is the largest within ten runs. The levels before and after a shift, and the level a regression is held against, read at most 30 runs back.
 - Measured with a prototype on the twelve repositories. Shown findings that are the same with no history before the window and with seven days: 20% → 83%, which is 98% of their hours; between seven and fourteen days 40% → 98%. Injected +20% found 25% → 45%, +50% 61% → 87%, series with a finding and nothing injected 5.6% → 1.0%. Job change points of 10 s or more over all cached history 2,323 → 326, of which regressions and speedups 86 → 123.
 - Tried and dropped: 10 runs either side at z 3.0 (+50% found in 75%, 3.7% false); 30 runs either side (+20% found in 59%, 2.1% false, 95% the same with a 30-run lead against 97%); noise from run-to-run differences (2.4 times the change points) and top-down segmentation by rank (74% to 78% the same across leads), both on three repositories.
 - Ceiling: a shift shows once six runs follow it, and a series needs 18 runs before one can show.
+- As shipped: z of 3.5 or more only qualifies a run; among qualifying runs within ten, the one whose split fits the runs on either side best stands for the shift, and its date comes from a two-segment median fit around it. A shift shows once five or six runs follow it, and a short series can show one with fewer than 18 runs. The dated commit is an estimate.
 - `changepoint` and `step_changepoint` findings in JSON and the result of `--fail-on regression` change; the release note says so. Unit tests that pin plateaus of 6 to 15 runs move to the new minimum.
 - Done when a test shows that prepending runs to a series leaves its later shifts unchanged, and the PR records the replay and the injection numbers from the twelve repositories.
 
-### S9b. Categories count the window's shifts [S]
+### S9b. Categories count the window's shifts [S] ✅ done (#279)
 - Whether a job is volatile, and the correction for testing many shifts, count every change point that was analysed, so a lead changes the category of shifts inside the window. With the S9a prototype and the S9c lead, categories counted over lead and window show 47 findings that all cached history does not; counted over the window, one.
 - A change point dated before `--since` is dropped before categorising and is not reported.
 
-### S9c. Detection reads a lead before the window [M]
-- Fetch back to the further of seven days and 20 runs per workflow before `--since`: one more list request for each workflow with fewer than 20 runs in the seven days. Change-point detection reads lead and window, every other analyzer reads the window.
+### S9c. Detection reads a lead before the window [M] ✅ done (#279)
+- As shipped: at least 50 runs before `--since` where GitHub still has them, for each workflow that ran in the window. The day listing already holds every run from earlier on the window's first day; a workflow with fewer than 50 of those gets one more list request for the rest. The further of seven days and 20 runs found the same change points (99% the same as all cached history, against 83% with no lead), but listing the extra week doubled a cached three-week scan of cli/cli, from 39 s to 77 s; with 50 runs it stays at 38 s. The window now starts at `--since` to the second, and the listing goes by UTC days.
+- Planned: fetch back to the further of seven days and 20 runs per workflow before `--since`: one more list request for each workflow with fewer than 20 runs in the seven days. Change-point detection reads lead and window, every other analyzer reads the window.
 - Measured with the S9a prototype against detection on all cached history (362 shown findings, 58 window starts): no lead 86% the same, seven days 98%, 30 runs 97%, 50 runs 99%, the further of seven days and 20 runs 100% with one finding extra. Days alone fail a repository scanned on its default branch: django's workflows have 4 to 16 successful runs in seven days, under the 20 the detector reads, and its one finding is missed. Runs alone fail a busy one: on tokio 30 runs are three days and give 95%.
 - Cost: 70% more runs fetched for the replayed windows of 7 to 21 days. With today's detector the same lead gives 65%, so S9c comes after S9a.
 - Not all cached history: two machines would print different reports for the same repository and window. Not the retention period: the setting reads 30 days on the private sample, which is the default window, and 90 on a public repository, which triples a first scan.
 - Ceiling: where GitHub has already deleted the runs before the window, the lead is empty on a first scan. S22 covers the scans after it.
 - Done when the replay on the twelve repositories shows at least 99% of the findings the same with the lead and with all cached history. The PR records cold and warm scan times on the sample scans.
 
-### S8. One cause, one line [S]
+### S8. One cause, one line [S] ✅ done (#278)
 - Step regressions with the same step name and direction whose shifts lie within two days of each other fold into one finding that lists its jobs. After S9a, because the rule needs shifts dated to the day: of 38 step regressions that repeat an earlier one's step name in another job, 32 lie within a day of it, one within two, two within seven and three beyond. With today's detector 11, 5, 7 and 2 of 25.
 - Measured with the prototype: 81 step regressions become 48 lines. The largest folds are one step in 5 jobs of two workflows, in 10 jobs (godot) and in 11 jobs (terraform).
 - A step name does not identify a cause: 461 of 1,720 step names occur in two or more workflows. With today's detector and a seven-day rule, cli/cli folds +64 s and +14 s that lie 2.7 days apart in two workflows.
 - Ceiling: two unrelated regressions of a same-named step within two days read as one cause.
+- As shipped: on twelve repositories 79 step regressions become 47 findings; the job where the step gained the most time carries the finding and lists the others in `other_jobs`.
 
-### S8b. A finding names a commit on the default branch [S]
+### S8b. A finding names a commit on the default branch [S] ✅ done (#282)
 - A change point takes the head SHA of the run where the shift starts. Fix: read `default_branch` once per scan (one request) and name the first run at or after the shift whose head branch is that. When there is none, print the date without a commit.
 - On the eight repositories scanned with pull-request runs, 75 of 141 shown findings start at a run off the default branch.
 - The commit dates the shift and is not stated as its cause: a shift can start in pull-request runs, and the first default-branch run after it can carry another change. The line reads "since <date>, first on <branch> at <sha>".
 - Done when `git merge-base --is-ancestor <sha> <default branch>` holds for every commit the sample scan names.
 - Ceiling: after a force-push to the default branch, a run made before it still carries the branch name and its commit is no longer on the branch. Ancestry is not checked per finding (one compare request each).
+- As shipped: every commit named on both samples is on the default branch (18 of 18 and 22 of 22, against 8 of 10 and 5 of 15 before). On the private sample 17 of 20 regressions and speedups print a date only, because those workflows run on pull requests only. A tag with the default branch's name reads as the branch.
 
-### S4b. A failing step counts only when no earlier step of its job failed [S]
-- The failure analyzer counts every failed step of a failed job, so a step that fails because an earlier one did (uploading results that were never written) can outrank the cause.
+### S4b. A failing step counts only when no earlier step of its job failed [S] ✅ done (#280)
+- The premise was wrong: the analyzer already counted only the first failed step of each job. The real effect is across jobs: a job that runs after another has failed (publishing test results) fails too, and its step could outrank the cause. On twelve repositories 624 of 3,970 failed jobs started after another failed job of their run had finished.
+- As shipped: a failed job that started after another failed job of its run had finished is left out of `failing_steps` and listed in `later_failing_steps`. On the private sample this moves 28 of 331 step failures and changes the top step of two of eight failing workflows.
 
-### S11. Wait per push [M]
+### S11. Wait per push [M] ✅ done (#283)
 - `push_wait` in JSON: for each pull-request push, the time from the first run's creation to the last one's end. A push is the first burst of a commit: the runs of one head SHA and head branch with event `pull_request`, `pull_request_target`, or `push` off the default branch, created within 120 s of the first. Reported as p50, p90, which workflow ends last how often, and its lead over the next one. A throwaway script on the cache gave p50 5m19s, p90 6m47s, and one workflow last on 83% of pushes with a 57 s lead.
 - Later bursts of a commit are re-triggers (a label, a reopened pull request) and are not pushes. On the eight repositories scanned with pull-request runs, 45% to 100% of commits have one burst, and the first burst holds the most workflows in 92% to 100%. Scheduled and comment-triggered runs carry the default branch's head SHA and are left out by the event.
 - Ceiling: a branch force-pushed back to a commit it held before counts as a re-trigger of that commit, not as a push.
 - The waiting a speedup saves is min(speedup, lead over the next workflow).
+- As shipped: re-run attempts and skipped runs are not part of a push, and a push with a cancelled run does not count. Also left out are pushes with a run that never got a job (a fork's pull request nobody approved) or whose job list was cut off, and pushes that started before the window; a run ends when its last job does. Private sample 877 pushes, p50 5m23s, p90 6m57s, one workflow last on 81% with 57 s; cli/cli 115 pushes, 6m42s and 8m04s, one workflow last on 98% with 3m42s.
 
 ### S10. `shortlist` replaces the triage header and Priority Findings [M]
 - Every cause with waiting hours and runner hours per week, ranked; the formats print the first five. Sources at this point: job regressions, step regressions, and failing workflows by the job time in their failed runs and extra attempts. Phase D adds more.
