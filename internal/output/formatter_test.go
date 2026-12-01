@@ -521,10 +521,8 @@ func TestGroupByType(t *testing.T) {
 
 	g := groupByType(findings)
 	assert.Len(t, g.Summaries, 2)
-	assert.Len(t, g.Outliers, 1)
 	assert.Len(t, g.Changepoints, 1)
 	assert.Len(t, g.Failures, 1)
-	assert.Len(t, g.Costs, 2)
 	assert.Len(t, g.Steps, 1)
 }
 

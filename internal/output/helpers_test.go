@@ -2,6 +2,7 @@ package output
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,21 +56,25 @@ func TestDominantStepThresholdConsistentAcrossFormatters(t *testing.T) {
 	assert.Contains(t, tableBuf.String(), "fails at:", "table formatter")
 }
 
-func TestGroupByType_BucketsEveryKnownType(t *testing.T) {
+func TestGroupByType_BucketsEveryTypeAFormatPrints(t *testing.T) {
 	// groupByType has no default case: an unbucketed type silently
 	// disappears from table/markdown/llm output. AllTypes is the registry
-	// this test enforces — add new finding types there.
-	findings := make([]analyze.Finding, 0, len(analyze.AllTypes))
-	for _, typ := range analyze.AllTypes {
-		findings = append(findings, analyze.Finding{Type: typ})
-	}
+	// this test enforces — a new finding type is either bucketed or listed
+	// here as JSON only.
+	jsonOnly := []string{analyze.TypeRunner, analyze.TypeOutlier, analyze.TypeCost}
 
-	g := groupByType(findings)
-	bucketed := len(g.Summaries) + len(g.Steps) + len(g.Pipelines) +
-		len(g.Runners) + len(g.Outliers) + len(g.Changepoints) +
-		len(g.Failures) + len(g.Costs)
-	assert.Equal(t, len(analyze.AllTypes), bucketed,
-		"every type in analyze.AllTypes must land in a groupedFindings bucket")
+	bucketed := 0
+	for _, typ := range analyze.AllTypes {
+		g := groupByType([]analyze.Finding{{Type: typ}})
+		n := len(g.Summaries) + len(g.Steps) + len(g.Pipelines) + len(g.Changepoints) + len(g.Failures)
+		if slices.Contains(jsonOnly, typ) {
+			assert.Zero(t, n, "%s is JSON only", typ)
+			continue
+		}
+		assert.Equal(t, 1, n, "%s must land in a groupedFindings bucket", typ)
+		bucketed++
+	}
+	assert.Equal(t, len(analyze.AllTypes)-len(jsonOnly), bucketed)
 	assert.GreaterOrEqual(t, len(analyze.AllTypes), 8, "AllTypes must cover the existing types")
 }
 
