@@ -163,3 +163,14 @@ func TestPushWait_WorkflowsThatShareANameAreCountedApart(t *testing.T) {
 		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(4 * time.Minute)},
 	}, wait.Last)
 }
+
+func TestPushWait_APushWithARunWhoseJobsWereNotAllReadDoesNotCount(t *testing.T) {
+	truncated := pushRun(2, "a", 10*time.Second, 2*time.Minute)
+	truncated.Truncated = true
+
+	wait := pushWaitOf(pushRun(1, "a", 0, 5*time.Minute), truncated, pushRun(1, "b", time.Hour, time.Hour+8*time.Minute))
+
+	require.NotNil(t, wait)
+	assert.Equal(t, 1, wait.Pushes)
+	assert.Equal(t, Duration(8*time.Minute), wait.P50)
+}

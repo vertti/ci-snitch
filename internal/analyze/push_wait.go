@@ -126,7 +126,7 @@ func firstBurst(runs []*model.RunDetail) (ends []workflowEnd, pushed time.Time, 
 		if run.CreatedAt.Sub(pushed) > burstWindow {
 			continue
 		}
-		if run.Conclusion == conclusionCancelled || len(d.Jobs) == 0 {
+		if run.Conclusion == conclusionCancelled || len(d.Jobs) == 0 || d.Truncated {
 			return nil, pushed, false
 		}
 		end := lastJobEnd(d.Jobs)
