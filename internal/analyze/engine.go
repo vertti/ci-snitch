@@ -83,12 +83,27 @@ func NewEngine(analyzers ...Analyzer) *Engine {
 	return &Engine{analyzers: analyzers}
 }
 
+// Lead is what a scan read before its window. Only change-point detection
+// reads it: a shift needs the runs before it to show.
+type Lead struct {
+	// Details and AllDetails are the runs before the window, filtered and
+	// unfiltered as the window's own are.
+	Details, AllDetails []model.RunDetail
+	// Since is where the window starts. A change point before it is not reported.
+	Since time.Time
+}
+
 // Run executes all analyzers sequentially and collects results.
 // allDetails is optional unfiltered data for analyzers that need it (e.g. failure analysis).
 // rerunStats is optional per-workflow retry stats (computed before dedup).
 // workflowNames maps WorkflowID → canonical name from ListWorkflows.
 func (e *Engine) Run(ctx context.Context, details, allDetails []model.RunDetail, rerunStats map[int64]preprocess.RerunStats, workflowNames map[int64]string) AnalysisResult {
-	ac := &AnalysisContext{Details: details, AllDetails: allDetails, RerunStats: rerunStats, WorkflowNames: workflowNames}
+	return e.RunWithLead(ctx, Lead{}, details, allDetails, rerunStats, workflowNames)
+}
+
+// RunWithLead is Run with the runs before the window handed to change-point detection.
+func (e *Engine) RunWithLead(ctx context.Context, lead Lead, details, allDetails []model.RunDetail, rerunStats map[int64]preprocess.RerunStats, workflowNames map[int64]string) AnalysisResult {
+	ac := &AnalysisContext{Details: details, AllDetails: allDetails, RerunStats: rerunStats, WorkflowNames: workflowNames, Lead: lead}
 
 	var result AnalysisResult
 	result.Meta = computeMeta(details)
