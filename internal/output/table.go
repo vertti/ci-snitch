@@ -33,7 +33,7 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		_, _ = fmt.Fprintf(w, "%s%sPARTIAL DATA:%s %s\n\n", p.bold, p.yellow, p.reset, notice)
 	}
 
-	if len(result.Findings) == 0 {
+	if len(result.Findings) == 0 && result.Overview == nil {
 		_, _ = fmt.Fprintln(w, "No findings.")
 		return out.Err()
 	}
@@ -42,11 +42,11 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 
 	if len(g.Summaries) > 0 {
 		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
-		if result.Overview != nil {
-			p.writeOverview(w, result.Overview, queueByWorkflow(g.Summaries))
-		}
-		p.writeJobRows(w, g.Summaries)
 	}
+	if result.Overview != nil {
+		p.writeOverview(w, result.Overview, queueByWorkflow(g.Summaries))
+	}
+	p.writeJobRows(w, g.Summaries)
 
 	if len(result.StepTotals) > 0 {
 		p.writeStepTotals(w, result.StepTotals)

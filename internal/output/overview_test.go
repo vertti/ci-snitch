@@ -123,3 +123,49 @@ func TestOverviewLost_NamesOnlyTheRunsThatHoldJobTime(t *testing.T) {
 	assert.Equal(t, "14 runner hours per week (7%) ran in cancelled runs, 10 (5%) in failed runs",
 		overviewLost(&analyze.Overview{Cancelled: share(14, 7), Failed: share(10, 5)}))
 }
+
+func TestOverview_TablePrintsItWhenNoRunSucceeded(t *testing.T) {
+	result := &analyze.AnalysisResult{
+		Overview: &analyze.Overview{
+			Weeks: 1, RunnerHoursPerWeek: 1,
+			Rows:   []analyze.OverviewRow{{Workflow: "CI", JobGroup: "build", RunsPerWeek: 3, RunnerHoursPerWeek: 1, PctOfJobTime: 100}},
+			Failed: analyze.OverviewShare{RunnerHoursPerWeek: 1, PctOfJobTime: 100},
+		},
+		Meta: analyze.ResultMeta{TotalRuns: 3},
+	}
+	pal := plainPalette()
+	var buf bytes.Buffer
+	require.NoError(t, TableFormatter{pal: &pal}.Format(&buf, result))
+
+	assert.Contains(t, buf.String(), "Where the time goes")
+	assert.Contains(t, buf.String(), "CI / build")
+	assert.Contains(t, buf.String(), "1 runner hours per week (100%) ran in failed runs")
+	assert.NotContains(t, buf.String(), "No findings")
+}
+
+func TestOverview_NoQueueOnWorkflowsThatShareAName(t *testing.T) {
+	summary := func(runs int, queue time.Duration) analyze.Finding {
+		return analyze.Finding{Type: analyze.TypeSummary, Detail: analyze.SummaryDetail{
+			Workflow: "CI", Stats: analyze.SummaryStats{TotalRuns: runs},
+			Queue: analyze.QueueStats{Median: dur(queue), P95: dur(queue)},
+		}}
+	}
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{summary(6, 5*time.Minute), summary(3, 2*time.Minute)},
+		Overview: &analyze.Overview{
+			Weeks: 1, RunnerHoursPerWeek: 1,
+			Rows: []analyze.OverviewRow{
+				{Workflow: "CI", RunsPerWeek: 3, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
+				{Workflow: "CI", RunsPerWeek: 6, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
+			},
+		},
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{"table": TableFormatter{pal: &pal}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")}} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		_, section, _ := strings.Cut(buf.String(), "Where the time goes")
+		assert.NotContains(t, section, "2m", name)
+		assert.NotContains(t, section, "5m", name)
+	}
+}
