@@ -31,10 +31,6 @@ CI  50 runs, median 5m, p95 7m, total 4h10m
 ── Failure Rates (1) ──
   CI  15%  (15/100 runs)  cancelled: 5, failure: 10, retried: 3 (0 then passed, +4 attempts)
 
-── Outliers (2 groups) ──
-  ● CI / build  5x  15m      p99  aabbccdd
-  ●             0x  0s       p0  
-
 ── Change Points (1) ──
   DIR  JOB    CHANGE  BEFORE  AFTER  DATE        COMMIT    P-VALUE  STATUS
   ▲    build  +25%    5m      6m15s  2026-04-01  aabbccdd  0.0300   
@@ -47,5 +43,4 @@ CI  50 runs, median 5m, p95 7m, total 4h10m
 50 runs analyzed (2026-03-01 to 2026-04-01)
 
 Volatility (p95/median): [variable] 1.3-2x  [spiky] 2-3x  [volatile] >3x
-Outliers: ● critical (p99+)  ● warning (p95+)  ● info
 Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs

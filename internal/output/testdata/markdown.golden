@@ -16,11 +16,6 @@
 ## Step Regressions (1)
 - **▲ +654%** in `CI / build › Upload logs` at `ccddeeff` — 13s -> 1m38s (p=0.0004, persistent, 22 runs after)
 
-## Outliers (2 groups)
-| Severity | Subject | Count | Worst Duration | Percentile | Commit |
-|----------|---------|-------|----------------|------------|--------|
-| critical | CI / build | 5 | 15m | p99 | `aabbccdd` |
-
 ## Failure Rates (1)
 | Workflow | Rate | Failures | Kind | Trend |
 |----------|------|----------|------|-------|

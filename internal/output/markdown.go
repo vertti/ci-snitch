@@ -30,7 +30,6 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 	mdWriteSummaries(w, g.Summaries)
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)
 	mdWriteStepRegressions(w, g.StepRegressions)
-	mdWriteOutliers(w, g.Outliers)
 	mdWriteFailures(w, g.Failures)
 	mdWriteCost(w, g.Costs)
 	mdWritePipelines(w, g.Pipelines)
@@ -137,28 +136,6 @@ func mdWriteStepRegressions(w io.Writer, findings []analyze.Finding) {
 		if d, ok := f.Detail.(analyze.ChangePointDetail); ok {
 			mdWriteChangePointLine(w, &d)
 		}
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func mdWriteOutliers(w io.Writer, findings []analyze.Finding) {
-	if len(findings) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "## Outliers (%d groups)\n", len(findings))
-	_, _ = fmt.Fprintln(w, "| Severity | Subject | Count | Worst Duration | Percentile | Commit |")
-	_, _ = fmt.Fprintln(w, "|----------|---------|-------|----------------|------------|--------|")
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.OutlierGroupDetail)
-		if !ok {
-			continue
-		}
-		subject := escMD(d.WorkflowName)
-		if d.JobName != "" {
-			subject += " / " + escMD(d.JobName)
-		}
-		_, _ = fmt.Fprintf(w, "| %s | %s | %d | %s | %s | `%s` |\n",
-			d.MaxSeverity, subject, d.Count, fmtDur(d.WorstDuration), fmtPercentile(d.WorstPercentile), truncSHA(d.WorstCommitSHA))
 	}
 	_, _ = fmt.Fprintln(w)
 }

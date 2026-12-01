@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"io"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -125,12 +124,6 @@ func fmtDur(ad analyze.Duration) string {
 		return fmt.Sprintf("%dm", m)
 	}
 	return fmt.Sprintf("%dm%02ds", m, s)
-}
-
-// fmtPercentile floors for display: "p100 — slower than 100% of runs" would
-// include the run itself.
-func fmtPercentile(p float64) string {
-	return fmt.Sprintf("p%.0f", math.Floor(p))
 }
 
 // escMD escapes pipes so names can't break markdown table rows.

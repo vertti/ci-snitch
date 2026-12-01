@@ -20,7 +20,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile
-- **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary
+- **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary (in JSON output)
 - **Matrix job grouping** — collapses matrix variants into aggregate stats
 - **LLM-ready output** — `--format llm` produces a briefing with context, prioritized findings, and structured JSON that Claude Code or similar tools can act on immediately
 - **Multiple formats** — table (ANSI), JSON, markdown, and LLM
@@ -66,7 +66,7 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 **Step-level bottlenecks** — within each job, identifies which steps consume the most time and flags high-variance steps. "Docker build: 36% of job, 3.8x volatility" points at caching issues.
 
-**Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary.
+**Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary. Reported in JSON (`outlier` findings), not in the table or markdown.
 
 ## Output formats
 
