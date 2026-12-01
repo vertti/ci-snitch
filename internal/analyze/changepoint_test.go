@@ -165,7 +165,7 @@ func TestChangePointAnalyzer_SegmentsBoundedByNeighboringChangePoints(t *testing
 	require.NotNil(t, slowdown, "expected a slowdown change point")
 	require.NotNil(t, speedup, "expected a speedup change point")
 
-	// Generous bounds to absorb CUSUM detection lag; the unbounded-segment
+	// Generous bounds to absorb detection lag; the unbounded-segment
 	// bug lands both dilutedly at ~390s, well outside them.
 	assert.Greater(t, time.Duration(slowdown.AfterMean).Seconds(), 450.0,
 		"slowdown after-mean must reflect the 8m plateau, not include the revert tail")

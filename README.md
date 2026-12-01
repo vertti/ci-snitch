@@ -12,7 +12,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 ## Features
 
 - **Triage header** — top offenders by CI time, volatility, and active regressions at a glance
-- **Change point detection** — CUSUM algorithm with Mann-Whitney significance testing finds the exact commit that made things slower (or faster), and whether the change stuck
+- **Change point detection** — a rank-sum test over the 20 runs either side of each run finds the commit where a job got slower (or faster), and whether the change stuck
 - **Oscillation detection** — volatile jobs that bounce up/down are separated from real regressions
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
@@ -60,7 +60,7 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 **Pipeline critical path** — maps sequential and parallel stages within each workflow. Identifies what determines wall-clock time vs. what runs in parallel ("Deploy to Test: 43% of wall-clock, waits for tests").
 
-**Performance regressions** — detects the exact commit where a job got slower or faster, and whether the change persisted. A slowdown is reported as a regression only while the job is still slower at the end of the window: one that was undone, or that only ended a short faster spell, is kept as history. Volatile jobs that bounce up/down are separated from real regressions so you don't chase noise.
+**Performance regressions** — detects the exact commit where a job got slower or faster, and whether the change persisted. A slowdown is reported as a regression only while the job is still slower at the end of the window: one that was undone, or that only ended a short faster spell, is kept as history. Volatile jobs that bounce up/down are separated from real regressions so you don't chase noise. A shift is judged from the runs around it, so a longer `--since` does not move it. It shows once six runs follow it; a level that lasted a dozen runs or fewer before the job went back is not reported.
 
 **Failure hotspots** — failure rates with conclusion breakdowns (failure vs. cancelled vs. timed out), rerun tax, and failing step attribution. "tests: 23% failure rate — fails at: Lint and Format Check" gives an immediate triage target.
 

@@ -14,7 +14,7 @@ func TestJobSeries_ChronologicalFilteredMemoized(t *testing.T) {
 	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	ac := &AnalysisContext{Details: []model.RunDetail{
 		// Listed out of chronological order on purpose: the series must be
-		// ordered by run CreatedAt, not Details order — CUSUM change points
+		// ordered by run CreatedAt, not Details order — change points
 		// are meaningless on a shuffled series.
 		{
 			Run: model.WorkflowRun{ID: 2, WorkflowID: 7, CreatedAt: base.Add(time.Hour)},

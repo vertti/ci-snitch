@@ -20,7 +20,7 @@ internal/store/     SQLite cache (WAL, busy_timeout, prepared-statement batching
 internal/preprocess/Branch filter, dedup, rerun stat extraction, matrix grouping
 internal/analyze/   Analyzers + post-processing. Engine runs analyzers sequentially
 internal/cost/      Runner-label → multiplier model (default GitHub rates; self-hosted; larger runners)
-internal/stats/     Outlier (log-IQR/MAD), CUSUM change-points, Mann-Whitney U
+internal/stats/     Outlier (log-IQR/MAD), rank-sum change points, Mann-Whitney U
 internal/diag/      Unified Diagnostic{Severity, Kind, Scope, Message, Err}
 internal/output/    Formatters: table, JSON, markdown, llm
 internal/system/    Subprocess helper with timeouts
