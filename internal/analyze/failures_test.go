@@ -12,8 +12,6 @@ import (
 	"github.com/vertti/ci-snitch/internal/preprocess"
 )
 
-const conclusionFailure = "failure"
-
 func makeFailureDetails() []model.RunDetail {
 	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	var details []model.RunDetail
@@ -472,4 +470,60 @@ func TestCategorizeStep(t *testing.T) {
 func TestFailureDetail_Type(t *testing.T) {
 	d := FailureDetail{}
 	assert.Equal(t, "failure", d.DetailType())
+}
+
+// failedJob is a job that failed at the named step.
+func failedJob(name, failedStep string, start, end time.Time) model.Job {
+	return model.Job{
+		Name: name, Status: "completed", Conclusion: conclusionFailure, StartedAt: start, CompletedAt: end,
+		Steps: []model.Step{{Name: failedStep, Number: 1, Status: "completed", Conclusion: conclusionFailure}},
+	}
+}
+
+func failureDetailOf(t *testing.T, jobsOfRun func(start time.Time) []model.Job) FailureDetail {
+	t.Helper()
+	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	var details []model.RunDetail
+	for i := range 10 {
+		start := base.Add(time.Duration(i) * time.Hour)
+		details = append(details, model.RunDetail{
+			Run: model.WorkflowRun{
+				ID: int64(6000 + i), WorkflowID: 600, WorkflowName: "Tests",
+				Status: "completed", Conclusion: conclusionFailure,
+				CreatedAt: start, StartedAt: start, UpdatedAt: start.Add(10 * time.Minute),
+			},
+			Jobs: jobsOfRun(start),
+		})
+	}
+	findings, err := FailureAnalyzer{}.Analyze(context.Background(), &AnalysisContext{AllDetails: details})
+	require.NoError(t, err)
+	require.NotEmpty(t, findings)
+	d, ok := findings[0].Detail.(FailureDetail)
+	require.True(t, ok)
+	return d
+}
+
+func TestFailureAnalyzer_AJobThatStartedAfterAnotherFailedJobFinishedIsCountedApart(t *testing.T) {
+	d := failureDetailOf(t, func(start time.Time) []model.Job {
+		return []model.Job{
+			failedJob("publish results", "Upload results", start.Add(6*time.Minute), start.Add(7*time.Minute)),
+			failedJob("test", "Run tests", start, start.Add(5*time.Minute)),
+		}
+	})
+
+	assert.Equal(t, []FailingStep{{JobName: "test", StepName: "Run tests", Count: 10, Category: "test"}}, d.FailingSteps)
+	assert.Equal(t, []FailingStep{{JobName: "publish results", StepName: "Upload results", Count: 10, Category: categorizeStep("Upload results")}}, d.LaterFailingSteps)
+	assert.Equal(t, FailureKindSystematic, d.FailureKind)
+}
+
+func TestFailureAnalyzer_JobsThatFailedSideBySideBothRank(t *testing.T) {
+	d := failureDetailOf(t, func(start time.Time) []model.Job {
+		return []model.Job{
+			failedJob("lint", "Run linter", start.Add(time.Minute), start.Add(3*time.Minute)),
+			failedJob("test", "Run tests", start, start.Add(5*time.Minute)),
+		}
+	})
+
+	assert.Len(t, d.FailingSteps, 2)
+	assert.Empty(t, d.LaterFailingSteps)
 }
