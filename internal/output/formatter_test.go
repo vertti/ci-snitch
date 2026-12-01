@@ -62,6 +62,14 @@ func testResult() *analyze.AnalysisResult {
 				},
 			},
 		},
+		Overview: &analyze.Overview{
+			Weeks: 4.4, RunnerHoursPerWeek: 0.9,
+			Rows: []analyze.OverviewRow{
+				{Workflow: "CI", JobGroup: "build", RunsPerWeek: 11.3, Typical: dur(3 * time.Minute), Slow: dur(4 * time.Minute), RunnerHoursPerWeek: 0.6, PctOfJobTime: 62},
+				{Workflow: "CI", JobGroup: "test", RunsPerWeek: 11.3, Typical: dur(2 * time.Minute), Slow: dur(3 * time.Minute), RunnerHoursPerWeek: 0.3, PctOfJobTime: 38},
+			},
+			Failed: analyze.OverviewShare{RunnerHoursPerWeek: 0.1, PctOfJobTime: 9},
+		},
 		Meta: analyze.ResultMeta{
 			TotalRuns:   50,
 			TimeRange:   [2]time.Time{time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)},
@@ -106,7 +114,7 @@ func TestLLMFormatter(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "# CI Performance Report")
 	assert.Contains(t, out, "## Priority Findings")
-	assert.Contains(t, out, "## Workflow Summaries")
+	assert.Contains(t, out, "## Where the time goes")
 	assert.Contains(t, out, "## Raw Data")
 	assert.Contains(t, out, "```json")
 }
@@ -497,7 +505,7 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 	assert.Contains(t, out, "Priority Findings")
 	assert.Contains(t, out, "[FAILING]")
 	assert.NotContains(t, out, "[COST]")
-	assert.Contains(t, out, "Workflow Summaries")
+	assert.Contains(t, out, "Where the time goes")
 	assert.Contains(t, out, "Raw Data")
 	assert.NotContains(t, out, "Suggested Investigations")
 	assert.NotContains(t, out, "Runner Sizing")
@@ -721,6 +729,13 @@ func queueTestResult(median, p95 time.Duration) *analyze.AnalysisResult {
 				Queue:    analyze.QueueStats{Median: dur(median), P95: dur(p95)},
 			},
 		}},
+		Overview: &analyze.Overview{
+			Weeks: 1, RunnerHoursPerWeek: 8,
+			Rows: []analyze.OverviewRow{{
+				Workflow: "Deploy", RunsPerWeek: 50, Typical: dur(10 * time.Minute), Slow: dur(12 * time.Minute), RunnerHoursPerWeek: 8, PctOfJobTime: 100,
+				Queue: &analyze.QueueStats{Median: dur(median), P95: dur(p95)},
+			}},
+		},
 		Meta: analyze.ResultMeta{TotalRuns: 50, TimeRange: [2]time.Time{time.Now(), time.Now()}},
 	}
 }

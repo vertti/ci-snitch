@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -240,4 +242,90 @@ func moreJobs(hidden int) string {
 		return "1 more job"
 	}
 	return fmt.Sprintf("%d more jobs", hidden)
+}
+
+// maxOverviewRows is how many overview rows the formats print; the rest fold
+// into one line.
+const maxOverviewRows = 10
+
+// overviewShown is the overview as the formats print it: the largest rows,
+// and one share for the rows past maxOverviewRows together with those the
+// analyzer already folded.
+func overviewShown(o *analyze.Overview) (rows []analyze.OverviewRow, rest analyze.OverviewShare) {
+	rows = o.Rows[:min(maxOverviewRows, len(o.Rows))]
+	if o.Other != nil {
+		rest = *o.Other
+	}
+	for i := len(rows); i < len(o.Rows); i++ {
+		rest.Rows++
+		rest.RunnerHoursPerWeek += o.Rows[i].RunnerHoursPerWeek
+		rest.PctOfJobTime += o.Rows[i].PctOfJobTime
+	}
+	return rows, rest
+}
+
+func overviewLabel(r *analyze.OverviewRow) string {
+	if r.JobGroup == "" {
+		return r.Workflow
+	}
+	return r.Workflow + " / " + r.JobGroup
+}
+
+// overviewLost says how much of the job time went into runs that did not
+// succeed; "" when none did.
+func overviewLost(o *analyze.Overview) string {
+	const lost = "%s runner hours per week (%.0f%%) ran in %s runs"
+	cancelled, failed := o.Cancelled, o.Failed
+	switch {
+	case cancelled.RunnerHoursPerWeek > 0 && failed.RunnerHoursPerWeek > 0:
+		return fmt.Sprintf(lost+", %s (%.0f%%) in failed runs", fmtNumber(cancelled.RunnerHoursPerWeek), cancelled.PctOfJobTime, "cancelled",
+			fmtNumber(failed.RunnerHoursPerWeek), failed.PctOfJobTime)
+	case cancelled.RunnerHoursPerWeek > 0:
+		return fmt.Sprintf(lost, fmtNumber(cancelled.RunnerHoursPerWeek), cancelled.PctOfJobTime, "cancelled")
+	case failed.RunnerHoursPerWeek > 0:
+		return fmt.Sprintf(lost, fmtNumber(failed.RunnerHoursPerWeek), failed.PctOfJobTime, "failed")
+	}
+	return ""
+}
+
+// fmtNumber prints a rate with one decimal, and none when it is zero.
+func fmtNumber(v float64) string {
+	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
+}
+
+// writeOverviewMD prints the overview as a markdown table, with the queue
+// time of the rows that carry one when withQueue is set.
+func writeOverviewMD(w io.Writer, o *analyze.Overview, withQueue bool) {
+	_, _ = fmt.Fprintf(w, "## Where the time goes\n\n%s runner hours per week.", fmtNumber(o.RunnerHoursPerWeek))
+	if lost := overviewLost(o); lost != "" {
+		_, _ = fmt.Fprintf(w, " %s.", lost)
+	}
+	queueHeader, queueRule, noQueue := "", "", ""
+	if withQueue {
+		queueHeader, queueRule, noQueue = " Queue |", "-------|", " - |"
+	}
+	_, _ = fmt.Fprintf(w, "\n\n| Workflow | Runs/week | Typical | Slow |%s Runner h/week | Share |\n", queueHeader)
+	_, _ = fmt.Fprintf(w, "|----------|-----------|---------|------|%s---------------|-------|\n", queueRule)
+	rows, rest := overviewShown(o)
+	for i := range rows {
+		queue := noQueue
+		if q := rows[i].Queue; withQueue && q != nil && q.Median.Std() > 0 {
+			queue = " " + fmtDur(q.Median)
+			if notableQueue(q) {
+				queue += fmt.Sprintf(" (p95 %s)", fmtDur(q.P95))
+			}
+			queue += " |"
+		}
+		_, _ = fmt.Fprintf(w, "| %s | %s | %s | %s |%s %s | %.0f%% |\n",
+			escMD(overviewLabel(&rows[i])), fmtNumber(rows[i].RunsPerWeek), fmtDur(rows[i].Typical), fmtDur(rows[i].Slow),
+			queue, fmtNumber(rows[i].RunnerHoursPerWeek), rows[i].PctOfJobTime)
+	}
+	if rest.Rows > 0 {
+		queue := ""
+		if withQueue {
+			queue = " |"
+		}
+		_, _ = fmt.Fprintf(w, "| %d more | | | |%s %s | %.0f%% |\n", rest.Rows, queue, fmtNumber(rest.RunnerHoursPerWeek), rest.PctOfJobTime)
+	}
+	_, _ = fmt.Fprintln(w)
 }

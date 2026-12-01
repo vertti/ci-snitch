@@ -220,3 +220,41 @@ func TestBuildOverview_WorkflowsWithOneNameAndEqualHoursKeepTheirOrder(t *testin
 		require.InDelta(t, 1.0, o.Rows[0].RunsPerWeek, 0.001, "the workflow with the lower id comes first")
 	}
 }
+
+func TestBuildOverview_WholeWorkflowRowsCarryTheirOwnQueueTime(t *testing.T) {
+	waited := func(workflowID int64, day int, wait, lasts time.Duration) model.RunDetail {
+		return overviewRun(workflowID, "success", day, overviewJob{"build", wait, lasts})
+	}
+	all := []model.RunDetail{
+		waited(1, 0, 2*time.Minute, 20*time.Minute),
+		waited(1, 1, 2*time.Minute, 20*time.Minute),
+		waited(2, 2, 5*time.Minute, 10*time.Minute),
+		waited(2, 3, 5*time.Minute, 10*time.Minute),
+		waited(2, 4, 5*time.Minute, 10*time.Minute),
+		waited(2, 5, 5*time.Minute, 10*time.Minute),
+		waited(3, 6, 0, 30*time.Minute),
+	}
+	rerun := waited(1, 6, 3*time.Hour, time.Minute)
+	rerun.Run.RunAttempt = 2
+	all = append(all, rerun)
+
+	o := BuildOverview(all, all, map[int64]string{1: "CI", 2: "CI", 3: "Docs"}, overviewStart, overviewStart.AddDate(0, 0, 7))
+
+	require.Len(t, o.Rows, 3, "no workflow holds over half, so none is split")
+	require.NotNil(t, o.Rows[0].Queue)
+	require.NotNil(t, o.Rows[1].Queue)
+	assert.Equal(t, Duration(2*time.Minute), o.Rows[0].Queue.Median, "workflow 1; its re-run does not count, created_at stays at the first attempt")
+	assert.Equal(t, Duration(5*time.Minute), o.Rows[1].Queue.Median, "workflow 2, which shares its name")
+}
+
+func TestBuildOverview_JobGroupRowsCarryNoQueueTime(t *testing.T) {
+	successful, all, names := overviewFixture()
+
+	o := BuildOverview(successful, all, names, overviewStart, overviewEnd)
+
+	for _, row := range o.Rows {
+		if row.JobGroup != "" {
+			assert.Nil(t, row.Queue, row.JobGroup)
+		}
+	}
+}
