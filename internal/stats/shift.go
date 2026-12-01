@@ -30,7 +30,10 @@ const (
 // shiftWindow runs either side plus the minSegment runs either side. The
 // wide split sizes the shift. The narrow one dates a level that ends within
 // shiftWindow runs: every wide window that holds the whole level scores the
-// same. minSegment is also the fewest runs on either side.
+// same. A second shift inside the window can cancel the rank sum at the run
+// where the first starts, so the shift is then dated at the best split
+// within shiftWindow/2 runs of the qualifying one, qualifying or not.
+// minSegment is also the fewest runs on either side.
 func DetectShifts(data []float64, minSegment int) []ChangePoint {
 	n := len(data)
 	if n < 2*minSegment {
@@ -49,11 +52,21 @@ func DetectShifts(data []float64, minSegment int) []ChangePoint {
 		if math.Abs(z[i]) < shiftCritical || !largestNearby(z, gain, i, minSegment) {
 			continue
 		}
+		at := i
+		for j := max(minSegment, i-shiftWindow/2); j <= min(n-minSegment, i+shiftWindow/2); j++ {
+			if gain[j] > gain[at] {
+				at = j
+			}
+		}
+		if len(points) > 0 && at-points[len(points)-1].Index < minSegment {
+			continue
+		}
+		before, after := Median(data[at-minSegment:at]), Median(data[at:at+minSegment])
 		direction := "slowdown"
-		if z[i] < 0 {
+		if after < before || (after == before && z[at] < 0) {
 			direction = "speedup"
 		}
-		points = append(points, ChangePoint{Index: i, Direction: direction})
+		points = append(points, ChangePoint{Index: at, Direction: direction})
 	}
 	return points
 }

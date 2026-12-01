@@ -124,6 +124,16 @@ func TestDetectShifts_OneRepeatedValueDoesNotHideOrMoveAJumpOnADrift(t *testing.
 	}
 }
 
+func TestDetectShifts_DatesTwoShiftsFourteenRunsApart(t *testing.T) {
+	levels := func(first, second, third float64) []float64 {
+		return slices.Concat(slices.Repeat([]float64{first}, 40), slices.Repeat([]float64{second}, 14), slices.Repeat([]float64{third}, 40))
+	}
+
+	assert.Equal(t, []ChangePoint{{Index: 40, Direction: "speedup"}, {Index: 54, Direction: "slowdown"}}, DetectShifts(levels(100, 50, 200), 5),
+		"at run 40 the 20 runs after hold both later levels and the rank sum cancels")
+	assert.Equal(t, []ChangePoint{{Index: 40, Direction: "slowdown"}, {Index: 54, Direction: "speedup"}}, DetectShifts(levels(100, 1000, 200), 5))
+}
+
 func TestDetectShifts_FindsAShiftInValuesThatRepeat(t *testing.T) {
 	assert.Equal(t, []ChangePoint{{Index: 8, Direction: "slowdown"}},
 		DetectShifts(slices.Concat(slices.Repeat([]float64{100}, 8), slices.Repeat([]float64{200}, 8)), 5))
