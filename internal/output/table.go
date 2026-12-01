@@ -440,6 +440,10 @@ type styled struct{ text, color string }
 // writeChangePointRows lines the columns up by what is visible. A tab writer
 // counts color codes as width, and the header carries fewer of them than the
 // rows.
+//
+// ponytail: width is counted in runes, as the tab writers of the other
+// tables count it, so a wide (CJK) character or a combining mark puts its
+// row a column off. A display-width table would fix every table at once.
 func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) {
 	type row struct {
 		cells []styled
