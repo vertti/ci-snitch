@@ -1,7 +1,6 @@
 package stats
 
 import (
-	"cmp"
 	"math"
 	"slices"
 )
@@ -23,19 +22,15 @@ const (
 
 // DetectShifts returns the runs at which the level of the series shifts.
 // Each run is judged from at most shiftWindow runs before and after it, so
-// runs further away do not move the result. A run qualifies when the
-// rank-sum z of the two sides reaches shiftCritical. The rank sum says that
-// the level moved, not by how much, and a steadily rising stretch gives
-// every run the same z; so of the qualifying runs within shiftWindow/2 of
-// each other the shift is the one where splitting gains the most, over the
-// shiftWindow runs either side plus the minSegment runs either side. The
-// wide split sizes the shift. The narrow one dates a level that ends within
-// shiftWindow runs: every wide window that holds the whole level scores the
-// same. A second shift inside the window can cancel the rank sum at the run
-// where the first starts and let a run on the flat stretch beside it
-// qualify. Such a run, with no step of its own in the direction it
-// qualified for, hands the date to the largest step that way within
-// shiftWindow/2 runs. minSegment is also the fewest runs on either side.
+// runs further away do not move the result.
+//
+// A run qualifies when the rank-sum z of the two sides reaches
+// shiftCritical. The rank sum says that the level moved, not by how much or
+// exactly where: a steadily rising stretch gives every run the same z, and
+// a second shift inside the window can cancel it at the very run where the
+// first one starts. So of the qualifying runs within shiftWindow/2 of each
+// other, the one whose split gains the most stands for the shift, and onset
+// then dates it. minSegment is the fewest runs on either side.
 func DetectShifts(data []float64, minSegment int) []ChangePoint {
 	n := len(data)
 	if n < 2*minSegment {
@@ -43,14 +38,10 @@ func DetectShifts(data []float64, minSegment int) []ChangePoint {
 	}
 	z := make([]float64, n)
 	gain := make([]float64, n)
-	// step is the narrow split gain, negative where the runs after sit below.
-	step := make([]float64, n)
 	for i := minSegment; i <= n-minSegment; i++ {
 		lo, hi := max(0, i-shiftWindow), min(n, i+shiftWindow)
-		before, after := data[i-minSegment:i], data[i:i+minSegment]
 		z[i] = rankSumZ(data[lo:hi], i-lo)
-		step[i] = splitGain(before, after) * float64(cmp.Compare(Median(after), Median(before)))
-		gain[i] = splitGain(data[lo:i], data[i:hi]) + math.Abs(step[i])
+		gain[i] = splitGain(data[lo:i], data[i:hi])
 	}
 
 	var points []ChangePoint
@@ -58,21 +49,12 @@ func DetectShifts(data []float64, minSegment int) []ChangePoint {
 		if math.Abs(z[i]) < shiftCritical || !largestNearby(z, gain, i, minSegment) {
 			continue
 		}
-		way := float64(cmp.Compare(z[i], 0))
-		at := i
-		if step[i]*way <= 0 {
-			largest := 0.0
-			for j := max(minSegment, i-shiftWindow/2); j <= min(n-minSegment, i+shiftWindow/2); j++ {
-				if step[j]*way > largest {
-					at, largest = j, step[j]*way
-				}
-			}
-		}
+		at := onset(data, i, minSegment, z[i] > 0)
 		if len(points) > 0 && at-points[len(points)-1].Index < minSegment {
 			continue
 		}
 		direction := "slowdown"
-		if way < 0 {
+		if z[i] < 0 {
 			direction = "speedup"
 		}
 		points = append(points, ChangePoint{Index: at, Direction: direction})
@@ -80,16 +62,41 @@ func DetectShifts(data []float64, minSegment int) []ChangePoint {
 	return points
 }
 
+// onset dates the shift that the qualifying run near stands for. Every split
+// within shiftWindow/2 runs of it is fitted to the same stretch of runs, so
+// the fits compare: the onset is the split that moves the level the same way
+// and leaves those runs closest to the medians of their sides.
+func onset(data []float64, near, minSegment int, slowdown bool) int {
+	n, reach := len(data), shiftWindow/2
+	limit := math.Abs(Median(data[near:min(n, near+shiftWindow)]) - Median(data[max(0, near-shiftWindow):near]))
+	if limit == 0 {
+		return near
+	}
+	lo, hi := max(0, near-reach-minSegment), min(n, near+reach+minSegment)
+	at, least := near, math.Inf(1)
+	for split := max(minSegment, near-reach); split <= min(n-minSegment, near+reach); split++ {
+		before, after := data[lo:split], data[split:hi]
+		if rises := Median(after) > Median(before); rises != slowdown || Median(after) == Median(before) {
+			continue
+		}
+		if cost := deviation(before, limit) + deviation(after, limit); cost < least {
+			at, least = split, cost
+		}
+	}
+	return at
+}
+
 // splitGain is how much closer the runs sit to the median of their own side
 // than to the median of both sides together. It grows with the size of the
-// shift and drops with every run on the wrong side of the split. No run
-// counts for more than the step between the two medians, so an extreme run
-// beside a shift weighs like one run on the wrong side, not like a shift.
+// shift and drops with every run on the wrong side of the split.
 func splitGain(before, after []float64) float64 {
 	limit := math.Abs(Median(after) - Median(before))
 	return deviation(slices.Concat(before, after), limit) - deviation(before, limit) - deviation(after, limit)
 }
 
+// deviation is how far the values sit from their median in total. No value
+// counts for more than limit, the step being measured, so an extreme run
+// weighs like one run on the wrong side of a split and not like a shift.
 func deviation(values []float64, limit float64) float64 {
 	median := Median(values)
 	sum := 0.0

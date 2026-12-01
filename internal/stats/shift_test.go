@@ -152,6 +152,25 @@ func TestDetectShifts_ExtremeRunBesideAShiftDoesNotMoveItsDate(t *testing.T) {
 	}
 }
 
+func TestDetectShifts_DatesTwoShiftsFifteenRunsApart(t *testing.T) {
+	runsAt := func(n int, level float64) []float64 { return slices.Repeat([]float64{level}, n) }
+
+	assert.Equal(t, []ChangePoint{{Index: 40, Direction: "speedup"}, {Index: 55, Direction: "slowdown"}},
+		DetectShifts(slices.Concat(runsAt(40, 100), runsAt(15, 50), runsAt(40, 200)), 5),
+		"run 38 qualifies and its five-run window already sees the drop")
+	assert.Equal(t, []ChangePoint{{Index: 40, Direction: "slowdown"}, {Index: 55, Direction: "speedup"}},
+		DetectShifts(slices.Concat(runsAt(40, 100), runsAt(15, 1000), runsAt(40, 200)), 5))
+}
+
+func TestDetectShifts_LowRunBeforeASpeedupDoesNotMoveItsDate(t *testing.T) {
+	for _, at := range []int{35, 36, 37, 38, 42, 43} {
+		data := slices.Concat(slices.Repeat([]float64{200}, 40), slices.Repeat([]float64{100}, 40))
+		data[at] = 50
+
+		assert.Equal(t, []ChangePoint{{Index: 40, Direction: "speedup"}}, DetectShifts(data, 5), "low run at %d", at)
+	}
+}
+
 func TestDetectShifts_FindsAShiftInValuesThatRepeat(t *testing.T) {
 	assert.Equal(t, []ChangePoint{{Index: 8, Direction: "slowdown"}},
 		DetectShifts(slices.Concat(slices.Repeat([]float64{100}, 8), slices.Repeat([]float64{200}, 8)), 5))
