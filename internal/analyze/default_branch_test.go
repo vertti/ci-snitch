@@ -75,3 +75,27 @@ func TestDefaultBranch_WithoutOneTheCommitIsTheRunWhereTheShiftStarts(t *testing
 	assert.Equal(t, "sha-30", points[0].CommitSHA)
 	assert.Empty(t, points[0].CommitBranch)
 }
+
+func descriptionOf(t *testing.T, details []model.RunDetail) string {
+	t.Helper()
+	engine := NewEngine(ChangePointAnalyzer{})
+	engine.DefaultBranch = "main"
+	result := engine.Run(t.Context(), details, details, nil, map[int64]string{100: "CI"})
+	require.Len(t, result.Findings, 1)
+	return result.Findings[0].Description
+}
+
+func TestDefaultBranch_TheDescriptionNamesTheCommitTheFindingCarries(t *testing.T) {
+	onMainAfter := descriptionOf(t, shiftAtThirty(func(i int) (string, string) {
+		if i%4 == 0 {
+			return "push", "main"
+		}
+		return "pull_request", "feature"
+	}))
+	never := descriptionOf(t, shiftAtThirty(func(int) (string, string) { return "pull_request", "feature" }))
+
+	assert.Contains(t, onMainAfter, "first on main at sha-32")
+	assert.NotContains(t, onMainAfter, "sha-30")
+	assert.NotContains(t, never, "commit")
+	assert.NotContains(t, never, "sha-30")
+}
