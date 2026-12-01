@@ -195,7 +195,7 @@ func (c *Client) FetchRuns(ctx context.Context, workflowID int64, since time.Tim
 	var all []model.WorkflowRun
 	var warnings []diag.Diagnostic
 	now := time.Now().UTC()
-	windowStart := since
+	windowStart := since.UTC().Truncate(24 * time.Hour)
 
 	for windowStart.Before(now) {
 		windowEnd := windowStart.AddDate(0, 0, dateWindowSize)
@@ -218,6 +218,26 @@ func (c *Client) FetchRuns(ctx context.Context, workflowID int64, since time.Tim
 	}
 
 	return all, warnings, nil
+}
+
+// FetchRunsBefore returns the n most recent completed runs of a workflow
+// created before the UTC day of the given time, newest first, in one request.
+func (c *Client) FetchRunsBefore(ctx context.Context, workflowID int64, before time.Time, n int, branch string) ([]model.WorkflowRun, error) {
+	opts := &gh.ListWorkflowRunsOptions{
+		Status:      "completed",
+		Created:     "<" + before.UTC().Format("2006-01-02"),
+		Branch:      branch,
+		ListOptions: gh.ListOptions{PerPage: n},
+	}
+	result, _, err := c.gh.Actions.ListWorkflowRunsByID(ctx, c.owner, c.repo, workflowID, opts)
+	if err != nil {
+		return nil, c.classifyAPIError(err)
+	}
+	runs := make([]model.WorkflowRun, 0, len(result.WorkflowRuns))
+	for _, r := range result.WorkflowRuns {
+		runs = append(runs, convertRun(r))
+	}
+	return runs, nil
 }
 
 func (c *Client) fetchRunsWindow(ctx context.Context, workflowID int64, start, end time.Time, branch string) ([]model.WorkflowRun, []diag.Diagnostic, error) {

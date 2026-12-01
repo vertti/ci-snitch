@@ -25,6 +25,7 @@ type AnalysisContext struct {
 	AllDetails    []model.RunDetail               // unfiltered — includes failures, for reliability analysis
 	RerunStats    map[int64]preprocess.RerunStats // per-workflow retry stats (computed before dedup)
 	WorkflowNames map[int64]string                // WorkflowID → canonical name from ListWorkflows
+	Lead          Lead                            // runs before the window, for change-point detection only
 
 	jobSeriesOnce sync.Once
 	jobSeries     map[JobKey]*JobSeries

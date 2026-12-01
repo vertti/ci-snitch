@@ -37,11 +37,20 @@ type ChangePointDetail struct {
 	// Slowdowns is set on a regression that stands for several consecutive
 	// slowdowns: the levels span them all, the commit is the largest one's.
 	Slowdowns int `json:"slowdowns,omitempty"`
+	// OtherJobs is set on a step regression that stands for the same step
+	// getting slower in other jobs at about the same time.
+	OtherJobs []JobRef `json:"other_jobs,omitempty"`
 	// Commit context, enriched post-analysis for regressions (F2/F5):
 	CommitFilesChanged int    `json:"commit_files_changed,omitempty"`
 	CommitAdditions    int    `json:"commit_additions,omitempty"`
 	CommitDeletions    int    `json:"commit_deletions,omitempty"`
 	CommitKind         string `json:"commit_kind,omitempty"` // "ci-config" or "code"
+}
+
+// JobRef names a job by its workflow.
+type JobRef struct {
+	WorkflowName string `json:"workflow_name"`
+	JobName      string `json:"job_name"`
 }
 
 // DetailType implements FindingDetail.
@@ -78,23 +87,27 @@ const (
 
 // Analyze implements Analyzer.
 func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Finding, error) {
-	if len(ac.Details) < minRunsForChangePoint {
+	// With a lead, the series start before the window; without one they are
+	// the shared chronological series (see AnalysisContext.JobSeries).
+	full := ac
+	if len(ac.Lead.Details) > 0 {
+		full = &AnalysisContext{Details: slices.Concat(ac.Lead.Details, ac.Details)}
+	}
+	if len(full.Details) < minRunsForChangePoint {
 		return nil, nil
 	}
 
 	var findings []Finding
 
-	// Per-(workflow, job) change-point detection over the shared
-	// chronological series (see AnalysisContext.JobSeries).
-	series := ac.JobSeries()
+	series := full.JobSeries()
 	for _, jk := range sortedJobKeys(series) {
 		js := series[jk]
 		runs := make([]*model.WorkflowRun, len(js.Refs))
 		for i, ref := range js.Refs {
-			runs[i] = &ac.Details[ref.DetailIdx].Run
+			runs[i] = &full.Details[ref.DetailIdx].Run
 		}
 		findings = append(findings, c.detect(TypeChangepoint, ac.WorkflowName(jk.WorkflowID),
-			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs})...)
+			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs, since: ac.Lead.Since})...)
 	}
 
 	return findings, nil
@@ -107,6 +120,9 @@ type changeSeries struct {
 	job, step  string
 	durations  []float64 // seconds
 	runs       []*model.WorkflowRun
+	// since is where the window starts; a change point before it is found,
+	// so the levels of later ones are right, and not reported.
+	since time.Time
 }
 
 func (s *changeSeries) title(direction string) string {
@@ -135,6 +151,9 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 	for cpIdx, cp := range cps {
 		// The run where the change surfaced, for commit/date context
 		run := s.runs[cp.Index]
+		if run.CreatedAt.Before(s.since) {
+			continue
+		}
 
 		// Both segments are bounded by the neighboring change points:
 		// comparing the full prefix/suffix would mix levels from other

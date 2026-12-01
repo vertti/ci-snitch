@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -173,7 +174,56 @@ func stepRegressions(findings []Finding) []Finding {
 			regressions = append(regressions, f)
 		}
 	}
-	return regressions
+	return foldSameStep(regressions)
+}
+
+// foldWindow is how long after a step's first regression the same step's
+// regressions in other jobs still count as the same cause.
+const foldWindow = 48 * time.Hour
+
+// foldSameStep turns the regressions of one step name that start within
+// foldWindow of the first into one finding: the job where the step gained the
+// most time carries it and lists the others.
+// ponytail: a step name does not identify a cause, so two unrelated
+// regressions of a same-named step within two days read as one.
+func foldSameStep(regressions []Finding) []Finding {
+	details := make([]ChangePointDetail, len(regressions))
+	byDate := make([]int, len(regressions))
+	for i := range regressions {
+		details[i], _ = regressions[i].Detail.(ChangePointDetail)
+		byDate[i] = i
+	}
+	slices.SortStableFunc(byDate, func(a, b int) int { return details[a].Date.Compare(details[b].Date) })
+
+	var groups [][]int
+	for _, i := range byDate {
+		g := slices.IndexFunc(groups, func(g []int) bool {
+			first := &details[g[0]]
+			return first.StepName == details[i].StepName && details[i].Date.Sub(first.Date) <= foldWindow
+		})
+		if g < 0 {
+			groups = append(groups, []int{i})
+			continue
+		}
+		groups[g] = append(groups[g], i)
+	}
+
+	var folded []Finding
+	for _, g := range groups {
+		carrier := slices.MaxFunc(g, func(a, b int) int {
+			return cmp.Compare(details[a].AfterMean-details[a].BeforeMean, details[b].AfterMean-details[b].BeforeMean)
+		})
+		d := details[carrier]
+		for _, i := range g {
+			if i != carrier {
+				d.OtherJobs = append(d.OtherJobs, JobRef{details[i].WorkflowName, details[i].JobName})
+			}
+		}
+		f := regressions[carrier]
+		f.Detail = d
+		folded = append(folded, f)
+	}
+	return folded
 }
 
 // neverWentBack reports whether the change point at position at splits a

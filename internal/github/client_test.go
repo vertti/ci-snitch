@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -467,4 +468,70 @@ func TestFetchRuns_ContextCancellation(t *testing.T) {
 	since := time.Now().AddDate(0, 0, -3)
 	_, _, err := c.FetchRuns(ctx, 1, since, "")
 	assert.Error(t, err)
+}
+
+// eastOfUTC is an instant an hour before a UTC midnight, written in a zone
+// where it is already the next day, and that earlier UTC day.
+func eastOfUTC() (since time.Time, utcDay string) {
+	midnight := time.Now().UTC().AddDate(0, 0, -2).Truncate(24 * time.Hour)
+	instant := midnight.Add(-time.Hour)
+	return instant.In(time.FixedZone("east", 2*60*60)), instant.Format("2006-01-02")
+}
+
+func TestFetchRuns_ListsFromTheUTCDayOfSince(t *testing.T) {
+	var createdParams []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo/actions/workflows/1/runs", func(w http.ResponseWriter, r *http.Request) {
+		createdParams = append(createdParams, r.URL.Query().Get("created"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"total_count": 0, "workflow_runs": []}`))
+	})
+	since, utcDay := eastOfUTC()
+
+	_, _, err := testClient(t, mux).FetchRuns(context.Background(), 1, since, "")
+	require.NoError(t, err)
+
+	require.NotEmpty(t, createdParams)
+	assert.True(t, strings.HasPrefix(createdParams[0], utcDay+".."), "created=%s, want it to start on %s", createdParams[0], utcDay)
+}
+
+func TestFetchRunsBefore_AsksOnceForTheNewestRunsBeforeTheUTCDayOfSince(t *testing.T) {
+	var queries []url.Values
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo/actions/workflows/1/runs", func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Query())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"total_count": 2, "workflow_runs": [{"id": 12, "status": "completed"}, {"id": 11, "status": "completed"}]}`))
+	})
+	since, utcDay := eastOfUTC()
+
+	runs, err := testClient(t, mux).FetchRunsBefore(context.Background(), 1, since, 5, "main")
+	require.NoError(t, err)
+
+	require.Len(t, queries, 1)
+	assert.Equal(t, "<"+utcDay, queries[0].Get("created"))
+	assert.Equal(t, "5", queries[0].Get("per_page"))
+	assert.Equal(t, "completed", queries[0].Get("status"))
+	assert.Equal(t, "main", queries[0].Get("branch"))
+	require.Len(t, runs, 2)
+	assert.Equal(t, int64(12), runs[0].ID)
+}
+
+func TestFetchRuns_ListsTodayWhenSinceIsLateInItsUTCDay(t *testing.T) {
+	var createdParams []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo/actions/workflows/1/runs", func(w http.ResponseWriter, r *http.Request) {
+		createdParams = append(createdParams, r.URL.Query().Get("created"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"total_count": 0, "workflow_runs": []}`))
+	})
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	since := today.AddDate(0, 0, -7).Add(-time.Nanosecond)
+
+	_, _, err := testClient(t, mux).FetchRuns(context.Background(), 1, since, "")
+	require.NoError(t, err)
+
+	require.NotEmpty(t, createdParams)
+	last := createdParams[len(createdParams)-1]
+	assert.True(t, strings.HasSuffix(last, ".."+today.Format("2006-01-02")), "the last request is created=%s, want it to end today", last)
 }

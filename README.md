@@ -18,7 +18,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Step-level timing** — identifies which steps within a job consume the most time
 - **Overview** — where the job time goes: runner hours per week for the ten largest rows (workflows, or the job groups of a workflow that holds over half of the job time), and how much ran in cancelled and failed runs (`overview` in JSON)
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
-- **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
+- **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail. A step that got slower in several jobs within two days is one line, for the job where it gained the most time
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring (in JSON output)
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile (in JSON output)
 - **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary (in JSON output)
@@ -61,13 +61,15 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 **Pipeline critical path** — maps sequential and parallel stages within each workflow. Identifies what determines wall-clock time vs. what runs in parallel ("Deploy to Test: 43% of wall-clock, waits for tests").
 
-**Performance regressions** — dates the run and commit where a job got slower or faster, and whether the change persisted. The date is an estimate: noise, or an odd run right at the boundary, can move it by a run or two. A slowdown is reported as a regression only while the job is still slower at the end of the window: one that was undone, or that only ended a short faster spell, is kept as history. Volatile jobs that bounce up/down are separated from real regressions so you don't chase noise. A shift is judged from the 20 runs on either side of it, so runs further away do not move it; near the start of the window, where fewer runs are known, a longer `--since` still can. A shift shows once five or six runs follow it, and a slowdown stops counting as a regression once six of the last ten runs are back at the earlier level. A level that held for under about a dozen runs before the job went back is not detected, and one has to hold for over half of the 30 runs before a later shift to become the level that shift is measured against.
+**Performance regressions** — dates the run and commit where a job got slower or faster, and whether the change persisted. The date is an estimate: noise, or an odd run right at the boundary, can move it by a run or two. A slowdown is reported as a regression only while the job is still slower at the end of the window: one that was undone, or that only ended a short faster spell, is kept as history. Volatile jobs that bounce up/down are separated from real regressions so you don't chase noise. A shift is judged from the 20 runs on either side of it, so runs further away do not move it. To judge a shift at the start of the window, a scan also reads the 50 runs before it of each workflow that ran in it. Nothing else in the report counts those runs. A shift shows once five or six runs follow it, and a slowdown stops counting as a regression once six of the last ten runs are back at the earlier level. A level that held for under about a dozen runs before the job went back is not detected, and one has to hold for over half of the 30 runs before a later shift to become the level that shift is measured against.
 
 **Failure hotspots** — failure rates with conclusion breakdowns (failure vs. cancelled vs. timed out), rerun tax, and failing step attribution. "tests: 23% failure rate — fails at: Lint and Format Check" gives an immediate triage target. A job that started after another failed job of its run had finished does not count towards the ranking, because its failure can follow from the first. JSON lists those steps as `later_failing_steps`.
 
 **Step-level bottlenecks** — within each job, identifies which steps consume the most time, with median and p95 for each. "Docker build: median 2m, p95 7m, 36% of job" points at caching issues.
 
 **Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary. Reported in JSON (`outlier` findings), not in the table or markdown.
+
+The table, markdown and briefing leave out failure, pipeline and step lines for a workflow or job with fewer than 20 runs in the window, where a rate or a median moves with a single run. A workflow with fewer runs still gets its failure line once three of them failed. JSON has every finding.
 
 ## Output formats
 

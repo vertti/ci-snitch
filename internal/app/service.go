@@ -25,6 +25,7 @@ import (
 type WorkflowFetcher interface {
 	ListWorkflows(ctx context.Context) ([]model.Workflow, error)
 	FetchRuns(ctx context.Context, workflowID int64, since time.Time, branch string) ([]model.WorkflowRun, []diag.Diagnostic, error)
+	FetchRunsBefore(ctx context.Context, workflowID int64, before time.Time, n int, branch string) ([]model.WorkflowRun, error)
 	FetchRunDetailsGraphQL(ctx context.Context, runs []model.WorkflowRun) ([]model.RunDetail, []diag.Diagnostic)
 	RateLimit(ctx context.Context) (github.RateLimitStatus, error)
 	GetCommitInfo(ctx context.Context, sha string) (github.CommitInfo, error)
@@ -57,6 +58,11 @@ type Service struct {
 	Store  RunStore // nil to skip caching
 	Prog   *output.Progress
 }
+
+// Change-point detection judges a shift from the runs before it, so a scan
+// also reads the leadRuns runs before its window of each workflow that ran in
+// it. Every other analyzer reads the window only.
+const leadRuns = 50
 
 // rateLimitSafetyMargin is the fraction of remaining rate limit we refuse to exceed.
 const rateLimitSafetyMargin = 0.80
@@ -102,6 +108,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 		return analyze.AnalysisResult{}, err
 	}
 	pipelineDiags = append(pipelineDiags, listDiags...)
+	pipelineDiags = append(pipelineDiags, s.fetchLead(ctx, allWfRuns, opts)...)
 
 	// Cache state is read once and shared by the budget and hydration
 	// phases — they previously each rebuilt it with repeated store queries.
@@ -119,10 +126,12 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 		return analyze.AnalysisResult{}, err
 	}
 	pipelineDiags = append(pipelineDiags, hydrateDiags...)
-	incomplete := incompleteWorkflows(allWfRuns, allDetails, opts.BranchCategory)
+	leadDetails, allDetails := splitAt(allDetails, opts.Since)
+	windowRuns := listedSince(allWfRuns, opts.Since)
+	incomplete := incompleteWorkflows(windowRuns, allDetails, opts.BranchCategory)
 	s.Prog.Done()
 
-	if err := nothingToAnalyze(allWfRuns, allDetails, hydrateDiags, opts); err != nil {
+	if err := nothingToAnalyze(windowRuns, allDetails, hydrateDiags, opts); err != nil {
 		return analyze.AnalysisResult{}, err
 	}
 
@@ -171,7 +180,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	for _, wf := range workflows {
 		workflowNames[wf.ID] = wf.Name
 	}
-	result := engine.Run(ctx, filtered, allDetails, rerunStats, workflowNames)
+	result := engine.RunWithLead(ctx, prepareLead(leadDetails, opts), filtered, allDetails, rerunStats, workflowNames)
 	result.Meta.Repo = opts.Repo
 	result.Meta.Branch = opts.Branch
 	result.Meta.BranchCategory = opts.BranchCategory
@@ -200,6 +209,99 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	}
 
 	return result, nil
+}
+
+// fetchLead adds the runs before the window to the list of each workflow that
+// ran in it: one request each. The listing is by day, so it already holds the
+// runs from earlier on the window's first day. A request that fails costs
+// that workflow its lead, not the scan.
+func (s *Service) fetchLead(ctx context.Context, allWfRuns []workflowRuns, opts *Options) []diag.Diagnostic {
+	if opts.Since.IsZero() {
+		return nil
+	}
+	var (
+		diags []diag.Diagnostic
+		mu    sync.Mutex
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(4)
+	for i := range allWfRuns {
+		inWindow, inLead := 0, 0
+		for j := range allWfRuns[i].runs {
+			if allWfRuns[i].runs[j].CreatedAt.Before(opts.Since) {
+				inLead++
+			} else {
+				inWindow++
+			}
+		}
+		if inWindow == 0 || inLead >= leadRuns {
+			continue
+		}
+		g.Go(func() error {
+			wf := allWfRuns[i].wf
+			earlier, err := s.Client.FetchRunsBefore(gctx, wf.ID, opts.Since, leadRuns-inLead, opts.Branch)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				diags = append(diags, diag.Errorf(diag.KindNetwork, wf.Name, err,
+					"could not read the runs of %q before the window, so a shift at its start may be missed: %v", wf.Name, err))
+				return nil
+			}
+			allWfRuns[i].runs = append(allWfRuns[i].runs, earlier...)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	return diags
+}
+
+// earliestRun is when the oldest of the runs was created, or fallback when
+// none is older than it.
+func earliestRun(runs []model.WorkflowRun, fallback time.Time) time.Time {
+	earliest := fallback
+	for i := range runs {
+		if runs[i].CreatedAt.Before(earliest) {
+			earliest = runs[i].CreatedAt
+		}
+	}
+	return earliest
+}
+
+// splitAt separates the runs created before since, the lead, from the window's.
+func splitAt(details []model.RunDetail, since time.Time) (lead, window []model.RunDetail) {
+	for i := range details {
+		if details[i].Run.CreatedAt.Before(since) {
+			lead = append(lead, details[i])
+		} else {
+			window = append(window, details[i])
+		}
+	}
+	return lead, window
+}
+
+// listedSince is the run lists without the runs created before since.
+func listedSince(allWfRuns []workflowRuns, since time.Time) []workflowRuns {
+	window := make([]workflowRuns, len(allWfRuns))
+	for i := range allWfRuns {
+		window[i].wf = allWfRuns[i].wf
+		for j := range allWfRuns[i].runs {
+			if !allWfRuns[i].runs[j].CreatedAt.Before(since) {
+				window[i].runs = append(window[i].runs, allWfRuns[i].runs[j])
+			}
+		}
+	}
+	return window
+}
+
+// prepareLead selects and filters the lead as the window's runs are.
+func prepareLead(details []model.RunDetail, opts *Options) analyze.Lead {
+	selected, err := applyRunFilters(details, opts)
+	if err != nil {
+		return analyze.Lead{Since: opts.Since}
+	}
+	all := preprocess.DeduplicateRetries(selected)
+	filtered, _ := preprocess.Run(all, preprocess.Options{Branch: opts.Branch, IncludeFailures: opts.IncludeFailures})
+	return analyze.Lead{Details: filtered, AllDetails: all, Since: opts.Since}
 }
 
 // maxCommitLookups bounds the per-scan REST spend on change-point context.
@@ -470,7 +572,7 @@ func (s *Service) buildCacheIndex(allWfRuns []workflowRuns, since time.Time) *ca
 	}
 	for i := range allWfRuns {
 		wfID := allWfRuns[i].wf.ID
-		idx.updatedAt[wfID] = s.cachedUpdatedAt(wfID, since)
+		idx.updatedAt[wfID] = s.cachedUpdatedAt(wfID, earliestRun(allWfRuns[i].runs, since))
 	}
 	return idx
 }
