@@ -92,3 +92,34 @@ func TestDetectShifts_RunsBeforeTheSeriesDoNotMoveItsLaterShifts(t *testing.T) {
 		assert.Equal(t, alone, later, name)
 	}
 }
+
+func TestDetectShifts_FindsAJumpOnTopOfASteadyDrift(t *testing.T) {
+	for _, jumpAt := range []int{40, 120} {
+		data := make([]float64, jumpAt+40)
+		for i := range data {
+			data[i] = float64(1000 + i)
+			if i >= jumpAt {
+				data[i] += 1000
+			}
+		}
+
+		assert.Contains(t, DetectShifts(data, 5), ChangePoint{Index: jumpAt, Direction: "slowdown"},
+			"every window of a rising series has the same rank sum; the jump must still stand out")
+	}
+}
+
+func TestDetectShifts_FindsAShiftInValuesThatRepeat(t *testing.T) {
+	assert.Equal(t, []ChangePoint{{Index: 8, Direction: "slowdown"}},
+		DetectShifts(slices.Concat(slices.Repeat([]float64{100}, 8), slices.Repeat([]float64{200}, 8)), 5))
+
+	cached := slices.Concat(slices.Repeat([]float64{60}, 40), slices.Repeat([]float64{60, 60, 180, 180, 180}, 40))
+	found := DetectShifts(cached, 5)
+	require.Len(t, found, 1, "40 runs at 60s, then two in five at 60s and three in five at 180s")
+	assert.Equal(t, "slowdown", found[0].Direction)
+	assert.InDelta(t, 41, found[0].Index, 1)
+
+	faster := slices.Concat(slices.Repeat([]float64{180}, 40), slices.Repeat([]float64{180, 180, 60, 60, 60}, 16))
+	found = DetectShifts(faster, 5)
+	require.Len(t, found, 1)
+	assert.Equal(t, "speedup", found[0].Direction)
+}

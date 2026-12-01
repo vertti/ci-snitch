@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/model"
@@ -208,7 +209,7 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 				ChangeIdx:      cp.Index,
 				BeforeMean:     Duration(beforeMean * float64(time.Second)),
 				AfterMean:      Duration(afterMean * float64(time.Second)),
-				PriorLevel:     Duration(stats.Median(s.durations[max(0, cp.Index-levelWindow):cp.Index]) * float64(time.Second)),
+				PriorLevel:     Duration(priorLevel(s.durations, cp.Index, direction) * float64(time.Second)),
 				CurrentLevel:   Duration(currentLevel * float64(time.Second)),
 				PctChange:      pctChange,
 				Direction:      direction,
@@ -224,6 +225,21 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 	}
 
 	return findings
+}
+
+// priorLevel is the median of up to levelWindow runs before idx. When two
+// levels split those runs evenly, their mean is a level the series never
+// had, so the middle run on the side the shift moves to is taken: a spell
+// has to hold for over half the window to become the level.
+func priorLevel(durations []float64, idx int, direction string) float64 {
+	before := slices.Sorted(slices.Values(durations[max(0, idx-levelWindow):idx]))
+	if len(before) == 0 {
+		return 0
+	}
+	if direction == DirectionSlowdown {
+		return before[len(before)/2]
+	}
+	return before[(len(before)-1)/2]
 }
 
 // seededRNG returns an RNG deterministically derived from the change point's

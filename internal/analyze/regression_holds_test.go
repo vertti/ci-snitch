@@ -102,6 +102,15 @@ func TestChangePoints_ReturnFromAShortSpeedupIsNotARegression(t *testing.T) {
 	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{60, 90}, plateau{14, 55}, plateau{20, 90}))
 }
 
+func TestChangePoints_SpellMustHoldForOverHalfTheLevelWindowToBecomeTheLevel(t *testing.T) {
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{60, 90}, plateau{15, 55}, plateau{20, 90}),
+		"15 of the 30 runs before the return were faster: the job is back where it was")
+	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{60, 90}, plateau{16, 55}, plateau{20, 90}),
+		"16 of the 30 runs before the return were faster: that had become its level")
+	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{40, 60}, plateau{15, 90}, plateau{40, 60}))
+	assert.Equal(t, CategorySpeedup, speedupCategory(t, plateau{40, 60}, plateau{16, 90}, plateau{40, 60}))
+}
+
 func TestChangePoints_LosingALongHeldSpeedupIsARegression(t *testing.T) {
 	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{15, 90}, plateau{60, 55}, plateau{15, 90}))
 }
