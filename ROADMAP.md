@@ -483,6 +483,7 @@ New numbers are computed once in `internal/analyze` as result-level lists, besid
 - On the eight repositories scanned with pull-request runs, 75 of 141 shown findings start at a run off the default branch.
 - The commit dates the shift and is not stated as its cause: a shift can start in pull-request runs, and the first default-branch run after it can carry another change. The line reads "since <date>, first on <branch> at <sha>".
 - Done when `git merge-base --is-ancestor <sha> <default branch>` holds for every commit the sample scan names.
+- Ceiling: after a force-push to the default branch, a run made before it still carries the branch name and its commit is no longer on the branch. Ancestry is not checked per finding (one compare request each).
 
 ### S4b. A failing step counts only when no earlier step of its job failed [S]
 - The failure analyzer counts every failed step of a failed job, so a step that fails because an earlier one did (uploading results that were never written) can outrank the cause.
@@ -490,6 +491,7 @@ New numbers are computed once in `internal/analyze` as result-level lists, besid
 ### S11. Wait per push [M]
 - `push_wait` in JSON: for each pull-request push, the time from the first run's creation to the last one's end. A push is the first burst of a commit: the runs of one head SHA and head branch with event `pull_request`, `pull_request_target`, or `push` off the default branch, created within 120 s of the first. Reported as p50, p90, which workflow ends last how often, and its lead over the next one. A throwaway script on the cache gave p50 5m19s, p90 6m47s, and one workflow last on 83% of pushes with a 57 s lead.
 - Later bursts of a commit are re-triggers (a label, a reopened pull request) and are not pushes. On the eight repositories scanned with pull-request runs, 45% to 100% of commits have one burst, and the first burst holds the most workflows in 92% to 100%. Scheduled and comment-triggered runs carry the default branch's head SHA and are left out by the event.
+- Ceiling: a branch force-pushed back to a commit it held before counts as a re-trigger of that commit, not as a push.
 - The waiting a speedup saves is min(speedup, lead over the next workflow).
 
 ### S10. `shortlist` replaces the triage header and Priority Findings [M]
