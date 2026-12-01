@@ -37,8 +37,10 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	g := groupByType(result.Findings)
 
 	llmWritePriorityFindings(w, &g)
+	if note := oscillatingNote(g.Changepoints); note != "" {
+		_, _ = fmt.Fprintf(w, "\n%s.\n", note)
+	}
 	llmWriteSummaryTable(w, g.Summaries)
-	llmWriteOscillating(w, g.Changepoints)
 	llmWritePipelines(w, g.Pipelines)
 	if len(result.StepTotals) > 0 {
 		_, _ = fmt.Fprintln(w)
@@ -167,17 +169,6 @@ func llmWriteSummaryTable(w io.Writer, summaries []analyze.Finding) {
 			fmtDur(d.Stats.Median), fmtDur(d.Stats.P95),
 			queueStr,
 			fmtTotalTime(d.Stats.TotalTime), d.Stats.VolatilityLabel)
-	}
-}
-
-func llmWriteOscillating(w io.Writer, changepoints []analyze.Finding) {
-	jobs := oscillatingJobs(changepoints)
-	if len(jobs) == 0 {
-		return
-	}
-	_, _ = fmt.Fprint(w, "\n## Oscillating Jobs\n\nToo volatile for change detection; their change points are left out of this report.\n\n")
-	for _, j := range jobs {
-		_, _ = fmt.Fprintf(w, "- %s: %d shifts, was %s, now %s (%s)\n", j.name, j.shifts, fmtDur(j.was), fmtDur(j.now), j.trend())
 	}
 }
 
