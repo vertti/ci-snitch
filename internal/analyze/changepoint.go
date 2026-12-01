@@ -42,11 +42,20 @@ type ChangePointDetail struct {
 	// Slowdowns is set on a regression that stands for several consecutive
 	// slowdowns: the levels span them all, the commit is the largest one's.
 	Slowdowns int `json:"slowdowns,omitempty"`
+	// OtherJobs is set on a step regression that stands for the same step
+	// getting slower in other jobs at about the same time.
+	OtherJobs []JobRef `json:"other_jobs,omitempty"`
 	// Commit context, enriched post-analysis for regressions (F2/F5):
 	CommitFilesChanged int    `json:"commit_files_changed,omitempty"`
 	CommitAdditions    int    `json:"commit_additions,omitempty"`
 	CommitDeletions    int    `json:"commit_deletions,omitempty"`
 	CommitKind         string `json:"commit_kind,omitempty"` // "ci-config" or "code"
+}
+
+// JobRef names a job by its workflow.
+type JobRef struct {
+	WorkflowName string `json:"workflow_name"`
+	JobName      string `json:"job_name"`
 }
 
 // DetailType implements FindingDetail.

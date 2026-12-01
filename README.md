@@ -18,7 +18,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Step-level timing** — identifies which steps within a job consume the most time
 - **Overview** — where the job time goes: runner hours per week for the ten largest rows (workflows, or the job groups of a workflow that holds over half of the job time), and how much ran in cancelled and failed runs (`overview` in JSON)
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
-- **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
+- **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail. A step that got slower in several jobs within two days is one line, for the job where it gained the most time
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring (in JSON output)
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile (in JSON output)
 - **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary (in JSON output)
@@ -68,6 +68,8 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 **Step-level bottlenecks** — within each job, identifies which steps consume the most time, with median and p95 for each. "Docker build: median 2m, p95 7m, 36% of job" points at caching issues.
 
 **Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary. Reported in JSON (`outlier` findings), not in the table or markdown.
+
+The table, markdown and briefing leave out failure, pipeline and step lines for a workflow or job with fewer than 20 runs in the window, where a rate or a median moves with a single run. A workflow with fewer runs still gets its failure line once three of them failed. JSON has every finding.
 
 ## Output formats
 
