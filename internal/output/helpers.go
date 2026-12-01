@@ -294,22 +294,27 @@ func fmtNumber(v float64) string {
 }
 
 // queueByWorkflow is each workflow's queue time, for the overview rows that
-// stand for a whole workflow. Rows carry a name and no id, so workflows that
-// share a name get none.
-func queueByWorkflow(summaries []analyze.Finding) map[string]analyze.QueueStats {
+// stand for a whole workflow. Rows and summaries carry a name and no id, so
+// a name that two summaries or two such rows share gets none.
+func queueByWorkflow(o *analyze.Overview, summaries []analyze.Finding) map[string]analyze.QueueStats {
 	queues := make(map[string]analyze.QueueStats, len(summaries))
-	seen := make(map[string]bool, len(summaries))
+	summarised := make(map[string]int, len(summaries))
 	for _, f := range summaries {
-		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
-			continue
+		if d, ok := f.Detail.(analyze.SummaryDetail); ok {
+			summarised[d.Workflow]++
+			queues[d.Workflow] = d.Queue
 		}
-		if seen[d.Workflow] {
-			delete(queues, d.Workflow)
-			continue
+	}
+	rows := make(map[string]int, len(o.Rows))
+	for i := range o.Rows {
+		if o.Rows[i].JobGroup == "" {
+			rows[o.Rows[i].Workflow]++
 		}
-		seen[d.Workflow] = true
-		queues[d.Workflow] = d.Queue
+	}
+	for name := range queues {
+		if summarised[name] > 1 || rows[name] > 1 {
+			delete(queues, name)
+		}
 	}
 	return queues
 }

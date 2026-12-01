@@ -169,3 +169,26 @@ func TestOverview_NoQueueOnWorkflowsThatShareAName(t *testing.T) {
 		assert.NotContains(t, section, "5m", name)
 	}
 }
+
+func TestOverview_NoQueueWhenTwoRowsShareANameAndOnlyOneWorkflowHasASummary(t *testing.T) {
+	result := &analyze.AnalysisResult{
+		Findings: []analyze.Finding{{Type: analyze.TypeSummary, Detail: analyze.SummaryDetail{
+			Workflow: "CI", Stats: analyze.SummaryStats{TotalRuns: 3},
+			Queue: analyze.QueueStats{Median: dur(2 * time.Minute), P95: dur(2 * time.Minute)},
+		}}},
+		Overview: &analyze.Overview{
+			Weeks: 1, RunnerHoursPerWeek: 1,
+			Rows: []analyze.OverviewRow{
+				{Workflow: "CI", RunsPerWeek: 3, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
+				{Workflow: "CI", RunsPerWeek: 6, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
+			},
+		},
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{"table": TableFormatter{pal: &pal}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")}} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		_, section, _ := strings.Cut(buf.String(), "Where the time goes")
+		assert.NotContains(t, section, "2m", name)
+	}
+}

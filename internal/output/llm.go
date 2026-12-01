@@ -42,7 +42,7 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	}
 	if result.Overview != nil {
 		_, _ = fmt.Fprintln(w)
-		writeOverviewMD(w, result.Overview, queueByWorkflow(g.Summaries))
+		writeOverviewMD(w, result.Overview, queueByWorkflow(result.Overview, g.Summaries))
 	}
 	llmWritePipelines(w, g.Pipelines)
 	if len(result.StepTotals) > 0 {

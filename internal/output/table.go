@@ -44,7 +44,7 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
 	}
 	if result.Overview != nil {
-		p.writeOverview(w, result.Overview, queueByWorkflow(g.Summaries))
+		p.writeOverview(w, result.Overview, queueByWorkflow(result.Overview, g.Summaries))
 	}
 	p.writeJobRows(w, g.Summaries)
 
