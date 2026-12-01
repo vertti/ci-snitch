@@ -84,7 +84,6 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 func (p *palette) writeTriageHeader(w io.Writer, summaries, changepoints, failures []analyze.Finding) {
 	_, _ = fmt.Fprintf(w, "%s── Triage ──%s\n", p.dim, p.reset)
 	p.writeTriageTopCITime(w, summaries)
-	p.writeTriageVolatile(w, summaries)
 	p.writeTriageRegressions(w, changepoints)
 	p.writeTriageFailing(w, failures)
 	_, _ = fmt.Fprintln(w)
@@ -102,30 +101,6 @@ func (p *palette) writeTriageTopCITime(w io.Writer, summaries []analyze.Finding)
 			_, _ = fmt.Fprint(w, "  ")
 		}
 		_, _ = fmt.Fprintf(w, "%s%s%s %s(%s)%s", p.bold, d.Workflow, p.reset, p.dim, fmtTotalTime(d.Stats.TotalTime), p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func (p *palette) writeTriageVolatile(w io.Writer, summaries []analyze.Finding) {
-	var volatile []string
-	for _, f := range summaries {
-		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
-			continue
-		}
-		if d.Stats.VolatilityLabel == analyze.VolatilityVolatile || d.Stats.VolatilityLabel == analyze.VolatilitySpiky {
-			volatile = append(volatile, d.Workflow)
-		}
-	}
-	if len(volatile) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  %sUnpredictable:%s  ", p.dim, p.reset)
-	for i, name := range volatile {
-		if i > 0 {
-			_, _ = fmt.Fprint(w, ", ")
-		}
-		_, _ = fmt.Fprintf(w, "%s%s%s", p.yellow, name, p.reset)
 	}
 	_, _ = fmt.Fprintln(w)
 }
@@ -204,16 +179,15 @@ func (p *palette) writeSummaryTable(w io.Writer, findings []analyze.Finding) {
 	for _, mf := range multiJob {
 		d, _ := mf.finding.Detail.(analyze.SummaryDetail)
 		marker := p.mostCITimeMarker(mf.idx, firstIdx, len(findings))
-		volTag := p.fmtVolatility(d.Stats.VolatilityLabel)
 		queueTag := p.fmtQueueTime(d.Queue)
 
-		_, _ = fmt.Fprintf(w, "%s%s%s  %d runs, median %s%s%s, p95 %s%s%s, total %s%s%s%s%s%s\n",
+		_, _ = fmt.Fprintf(w, "%s%s%s  %d runs, median %s%s%s, p95 %s%s%s, total %s%s%s%s%s\n",
 			p.bold, d.Workflow, p.reset,
 			d.Stats.TotalRuns,
 			p.cyan, fmtDur(d.Stats.Median), p.reset,
 			p.cyan, fmtDur(d.Stats.P95), p.reset,
 			p.bold, fmtTotalTime(d.Stats.TotalTime), p.reset,
-			volTag, queueTag, marker)
+			queueTag, marker)
 
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for j, job := range d.Jobs {
@@ -221,13 +195,11 @@ func (p *palette) writeSummaryTable(w io.Writer, findings []analyze.Finding) {
 			if j == len(d.Jobs)-1 {
 				prefix = "  `-"
 			}
-			jobVol := p.fmtVolatility(job.Stats.VolatilityLabel)
-			_, _ = fmt.Fprintf(tw, "%s%s%s %s\t%d runs\tmedian %s\tp95 %s\tmin %s\tmax %s%s\n",
+			_, _ = fmt.Fprintf(tw, "%s%s%s %s\t%d runs\tmedian %s\tp95 %s\tmin %s\tmax %s\n",
 				p.dim, prefix, p.reset, job.Name,
 				job.Stats.TotalRuns,
 				fmtDur(job.Stats.Median), fmtDur(job.Stats.P95),
-				fmtDur(job.Stats.Min), fmtDur(job.Stats.Max),
-				jobVol)
+				fmtDur(job.Stats.Min), fmtDur(job.Stats.Max))
 		}
 		_ = tw.Flush()
 		_, _ = fmt.Fprintln(w)
@@ -239,16 +211,15 @@ func (p *palette) writeSummaryTable(w io.Writer, findings []analyze.Finding) {
 		for _, sf := range singleJob {
 			d, _ := sf.finding.Detail.(analyze.SummaryDetail)
 			marker := p.mostCITimeMarker(sf.idx, firstIdx, len(findings))
-			volTag := p.fmtVolatility(d.Stats.VolatilityLabel)
 			queueTag := p.fmtQueueTime(d.Queue)
 
-			_, _ = fmt.Fprintf(tw, "%s%s%s\t%d runs\tmedian %s%s%s\tp95 %s%s%s\ttotal %s%s%s%s%s%s\n",
+			_, _ = fmt.Fprintf(tw, "%s%s%s\t%d runs\tmedian %s%s%s\tp95 %s%s%s\ttotal %s%s%s%s%s\n",
 				p.bold, d.Workflow, p.reset,
 				d.Stats.TotalRuns,
 				p.cyan, fmtDur(d.Stats.Median), p.reset,
 				p.cyan, fmtDur(d.Stats.P95), p.reset,
 				p.bold, fmtTotalTime(d.Stats.TotalTime), p.reset,
-				volTag, queueTag, marker)
+				queueTag, marker)
 		}
 		_ = tw.Flush()
 		_, _ = fmt.Fprintln(w)
@@ -266,19 +237,6 @@ func (p *palette) mostCITimeMarker(idx, firstIdx, total int) string {
 		return p.red + " << most CI time" + p.reset
 	}
 	return ""
-}
-
-func (p *palette) fmtVolatility(label string) string {
-	switch label {
-	case analyze.VolatilityVolatile:
-		return " " + p.red + "[volatile]" + p.reset
-	case analyze.VolatilitySpiky:
-		return " " + p.yellow + "[spiky]" + p.reset
-	case analyze.VolatilityVariable:
-		return " " + p.dim + "[variable]" + p.reset
-	default:
-		return ""
-	}
 }
 
 func (p *palette) fmtQueueTime(q analyze.QueueStats) string {
@@ -317,15 +275,10 @@ func (p *palette) writeStepTable(w io.Writer, findings []analyze.Finding, verbos
 
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, st := range d.Steps {
-			volTag := ""
-			if st.Volatility >= 2.0 {
-				volTag = fmt.Sprintf(" %s[%.1fx]%s", p.yellow, st.Volatility, p.reset)
-			}
-			_, _ = fmt.Fprintf(tw, "    %s\tmedian %s\tp95 %s\t%s%.0f%% of job%s%s\n",
+			_, _ = fmt.Fprintf(tw, "    %s\tmedian %s\tp95 %s\t%s%.0f%% of job%s\n",
 				st.Name,
 				fmtDur(st.Median), fmtDur(st.P95),
-				p.dim, st.PctOfJob, p.reset,
-				volTag)
+				p.dim, st.PctOfJob, p.reset)
 		}
 		_ = tw.Flush()
 	}
@@ -482,7 +435,7 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 
 func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.StripEscape)
-	_, _ = fmt.Fprintf(tw, "  %sDIR\tJOB\tCHANGE\tBEFORE\tAFTER\tDATE\tCOMMIT\tP-VALUE\tSTATUS%s\n",
+	_, _ = fmt.Fprintf(tw, "  %sDIR\tJOB\tCHANGE\tBEFORE\tAFTER\tDATE\tCOMMIT\tSTATUS%s\n",
 		p.dim, p.reset)
 	for _, f := range findings {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
@@ -504,13 +457,12 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 			status += fmt.Sprintf(" (%d slowdowns)", d.Slowdowns)
 		}
 
-		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s%s%s\t%s\t%s\t%s\t%s%s%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s%s%s\t%s\t%s\t%s\t%s%s%s\t%s\n",
 			icon, changePointLabel(&d),
 			esc(changeColor), fmt.Sprintf("%+.0f%%", d.PctChange), esc(p.reset),
 			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 			d.Date.Format("2006-01-02"),
 			esc(p.dim), truncSHA(d.CommitSHA), esc(p.reset),
-			p.fmtPValueStr(d.PValue),
 			status)
 	}
 	_ = tw.Flush()
@@ -519,20 +471,6 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 // esc wraps an ANSI code in tabwriter escape markers so it's not counted for column width.
 func esc(code string) string {
 	return "\xff" + code + "\xff"
-}
-
-func (p *palette) fmtPValueStr(pval float64) string {
-	s := fmt.Sprintf("%.4f", pval)
-	var color string
-	switch {
-	case pval < 0.01:
-		color = p.green
-	case pval < 0.05:
-		color = p.yellow
-	default:
-		color = p.dim
-	}
-	return esc(color) + s + esc(p.reset)
 }
 
 func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
@@ -550,7 +488,6 @@ func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
 
 func (p *palette) writeLegend(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "\n%s", p.dim)
-	_, _ = fmt.Fprint(w, "Volatility (p95/median): [variable] 1.3-2x  [spiky] 2-3x  [volatile] >3x\n")
 	_, _ = fmt.Fprint(w, "Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs\n")
 	_, _ = fmt.Fprintf(w, "%s", p.reset)
 }

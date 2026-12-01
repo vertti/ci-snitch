@@ -116,9 +116,9 @@ func mdWriteChangePointLine(w io.Writer, d *analyze.ChangePointDetail) {
 	if d.Slowdowns > 1 {
 		span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
 	}
-	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (p=%.4f, %s, %d runs after%s)\n",
+	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (%s, %d runs after%s)\n",
 		icon, d.PctChange, changePointLabel(d), truncSHA(d.CommitSHA),
-		fmtDur(d.BeforeMean), fmtDur(d.AfterMean), d.PValue,
+		fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 		d.Persistence, d.PostChangeRuns, span)
 }
 
@@ -188,11 +188,11 @@ func mdWriteSteps(w io.Writer, findings []analyze.Finding) {
 			continue
 		}
 		_, _ = fmt.Fprintf(w, "### %s / %s\n", escMD(d.WorkflowName), escMD(d.JobName))
-		_, _ = fmt.Fprintln(w, "| Step | Median | % of job | Volatility |")
-		_, _ = fmt.Fprintln(w, "|------|--------|----------|------------|")
+		_, _ = fmt.Fprintln(w, "| Step | Median | P95 | % of job |")
+		_, _ = fmt.Fprintln(w, "|------|--------|-----|----------|")
 		for _, st := range d.Steps {
-			_, _ = fmt.Fprintf(w, "| %s | %s | %.0f%% | %.1fx |\n",
-				escMD(st.Name), fmtDur(st.Median), st.PctOfJob, st.Volatility)
+			_, _ = fmt.Fprintf(w, "| %s | %s | %s | %.0f%% |\n",
+				escMD(st.Name), fmtDur(st.Median), fmtDur(st.P95), st.PctOfJob)
 		}
 		_, _ = fmt.Fprintln(w)
 	}
