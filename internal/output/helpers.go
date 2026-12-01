@@ -224,9 +224,12 @@ func oscillatingNote(changepoints []analyze.Finding) string {
 	if shifts == 0 {
 		return ""
 	}
-	noun := "jobs"
+	points, noun := "change points", "jobs"
+	if shifts == 1 {
+		points = "change point"
+	}
 	if len(jobs) == 1 {
 		noun = "job"
 	}
-	return fmt.Sprintf("%d change points on %d oscillating %s left out: too volatile for change detection", shifts, len(jobs), noun)
+	return fmt.Sprintf("%d %s on %d oscillating %s left out: too volatile for change detection", shifts, points, len(jobs), noun)
 }

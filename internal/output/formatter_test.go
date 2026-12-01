@@ -1047,3 +1047,11 @@ func TestFormatters_NoStepRegressionSectionWithoutAny(t *testing.T) {
 		assert.NotContains(t, buf.String(), "Step Regressions", name)
 	}
 }
+
+func TestOscillatingNote_OneChangePointIsSingular(t *testing.T) {
+	one := []analyze.Finding{{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
+		WorkflowName: "CI", JobName: "build", Category: analyze.CategoryOscillating,
+	}}}
+
+	assert.Equal(t, "1 change point on 1 oscillating job left out: too volatile for change detection", oscillatingNote(one))
+}
