@@ -283,7 +283,7 @@ func (p *palette) writeStepTable(w io.Writer, findings []analyze.Finding, verbos
 		_ = tw.Flush()
 	}
 	if len(findings) > shown {
-		_, _ = fmt.Fprintf(w, "  %s(%d more jobs hidden, use -v to show)%s\n", p.dim, len(findings)-shown, p.reset)
+		_, _ = fmt.Fprintf(w, "  %s(%s hidden, use -v to show)%s\n", p.dim, moreJobs(len(findings)-shown), p.reset)
 	}
 	_, _ = fmt.Fprintln(w)
 }

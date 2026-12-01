@@ -1089,3 +1089,22 @@ func TestMarkdown_ListsStepTimingForTheFirstFiveJobs(t *testing.T) {
 	assert.Equal(t, 7, strings.Count(buf.String(), "### CI / "))
 	assert.NotContains(t, buf.String(), "more jobs hidden")
 }
+
+func TestHiddenStepJobs_OneJobIsSingular(t *testing.T) {
+	result := &analyze.AnalysisResult{}
+	for _, job := range []string{"a", "b", "c", "d", "e", "f"} {
+		result.Findings = append(result.Findings, analyze.Finding{
+			Type: analyze.TypeSteps,
+			Detail: analyze.StepTimingDetail{
+				WorkflowName: "CI", JobName: job, TotalRuns: 50,
+				Steps: []analyze.StepSummary{{Name: "build", Median: dur(time.Minute), P95: dur(2 * time.Minute), PctOfJob: 80}},
+			},
+		})
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{"markdown": MarkdownFormatter{}, "table": TableFormatter{pal: &pal}} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		assert.Contains(t, buf.String(), "1 more job hidden", name)
+	}
+}

@@ -201,6 +201,6 @@ func mdWriteSteps(w io.Writer, findings []analyze.Finding, verbose bool) {
 		_, _ = fmt.Fprintln(w)
 	}
 	if hidden := len(findings) - shown; hidden > 0 {
-		_, _ = fmt.Fprintf(w, "_%d more jobs hidden — use -v to include them._\n\n", hidden)
+		_, _ = fmt.Fprintf(w, "_%s hidden — use -v to include them._\n\n", moreJobs(hidden))
 	}
 }
