@@ -20,6 +20,12 @@ const (
 	// failures is reported as the dominant cause rather than "spread across
 	// N steps".
 	dominantStepShare = 0.6
+	// minRunsShown: a series with fewer runs prints no failure, pipeline or
+	// step line. Its rate and medians move with a single run.
+	minRunsShown = 20
+	// minFailuresShown: under minRunsShown, a workflow still prints its
+	// failure line once this many of its runs failed.
+	minFailuresShown = 3
 )
 
 // wfJobKey scopes job lookups to their workflow — job names collide across
@@ -59,10 +65,26 @@ type groupedFindings struct {
 	Failures        []analyze.Finding
 }
 
-// groupByType splits findings into typed buckets.
+func enoughRuns(f *analyze.Finding) bool {
+	switch d := f.Detail.(type) {
+	case analyze.StepTimingDetail:
+		return d.TotalRuns >= minRunsShown
+	case analyze.PipelineDetail:
+		return d.TotalRuns >= minRunsShown
+	case analyze.FailureDetail:
+		return d.TotalRuns >= minRunsShown || d.FailureCount >= minFailuresShown
+	}
+	return true
+}
+
+// groupByType splits findings into typed buckets, without the series that
+// have too few runs to print.
 func groupByType(findings []analyze.Finding) groupedFindings {
 	var g groupedFindings
 	for _, f := range findings {
+		if !enoughRuns(&f) {
+			continue
+		}
 		switch f.Type {
 		case analyze.TypeSummary:
 			g.Summaries = append(g.Summaries, f)

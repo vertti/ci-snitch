@@ -415,7 +415,7 @@ func TestMarkdownFormatter_EscapesPipesInNames(t *testing.T) {
 	result := &analyze.AnalysisResult{
 		Findings: []analyze.Finding{{
 			Type: analyze.TypeFailure, Severity: analyze.SeverityWarning,
-			Detail: analyze.FailureDetail{Workflow: "build|test", FailureRate: 0.2, FailureCount: 2, TotalRuns: 10},
+			Detail: analyze.FailureDetail{Workflow: "build|test", FailureRate: 0.2, FailureCount: 4, TotalRuns: 20},
 		}},
 	}
 	var buf bytes.Buffer
