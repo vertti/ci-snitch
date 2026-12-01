@@ -27,19 +27,19 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 
 	g := groupByType(result.Findings)
 
+	if result.Overview != nil {
+		writeOverviewMD(w, result.Overview, false)
+	}
 	mdWriteSummaries(w, g.Summaries)
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)
 	mdWriteStepRegressions(w, g.StepRegressions)
-	mdWriteOutliers(w, g.Outliers)
 	mdWriteFailures(w, g.Failures)
-	mdWriteCost(w, g.Costs)
 	mdWritePipelines(w, g.Pipelines)
-	mdWriteRunners(w, g.Runners)
 	if len(result.StepTotals) > 0 {
 		writeStepTotalsMD(w, result.StepTotals)
 		_, _ = fmt.Fprintln(w)
 	}
-	mdWriteSteps(w, g.Steps)
+	mdWriteSteps(w, g.Steps, m.Verbose)
 
 	return out.Err()
 }
@@ -50,21 +50,19 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 		if !ok {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "### %s\n", d.Workflow)
-		_, _ = fmt.Fprintf(w, "%d runs, median %s, p95 %s, total CI time %s\n\n",
-			d.Stats.TotalRuns, fmtDur(d.Stats.Median), fmtDur(d.Stats.P95), fmtTotalTime(d.Stats.TotalTime))
-
-		if len(d.Jobs) > 0 {
-			_, _ = fmt.Fprintln(w, "| Job | Runs | Median | P95 | Min | Max |")
-			_, _ = fmt.Fprintln(w, "|-----|------|--------|-----|-----|-----|")
-			for _, job := range d.Jobs {
-				_, _ = fmt.Fprintf(w, "| %s | %d | %s | %s | %s | %s |\n",
-					escMD(job.Name), job.Stats.TotalRuns,
-					fmtDur(job.Stats.Median), fmtDur(job.Stats.P95),
-					fmtDur(job.Stats.Min), fmtDur(job.Stats.Max))
-			}
-			_, _ = fmt.Fprintln(w)
+		if len(d.Jobs) == 0 {
+			continue
 		}
+		_, _ = fmt.Fprintf(w, "### %s\n\n", d.Workflow)
+		_, _ = fmt.Fprintln(w, "| Job | Runs | Median | P95 | Min | Max |")
+		_, _ = fmt.Fprintln(w, "|-----|------|--------|-----|-----|-----|")
+		for _, job := range d.Jobs {
+			_, _ = fmt.Fprintf(w, "| %s | %d | %s | %s | %s | %s |\n",
+				escMD(job.Name), job.Stats.TotalRuns,
+				fmtDur(job.Stats.Median), fmtDur(job.Stats.P95),
+				fmtDur(job.Stats.Min), fmtDur(job.Stats.Max))
+		}
+		_, _ = fmt.Fprintln(w)
 	}
 }
 
@@ -72,12 +70,10 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 // what it leaves out (oscillating, minor, reverted) is counted.
 func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) {
 	var notable, minor []analyze.Finding
-	oscillating := 0
 	for _, f := range findings {
 		d, _ := f.Detail.(analyze.ChangePointDetail)
 		switch {
 		case d.Category == analyze.CategoryOscillating:
-			oscillating++
 		case f.Severity == analyze.SeverityInfo, d.Category == analyze.CategoryMinor, d.Category == analyze.CategoryReverted:
 			minor = append(minor, f)
 		default:
@@ -100,9 +96,8 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-	if oscillating > 0 {
-		_, _ = fmt.Fprintf(w, "_%d change points on %d oscillating jobs left out: too volatile for change detection._\n\n",
-			oscillating, len(oscillatingJobs(findings)))
+	if note := oscillatingNote(findings); note != "" {
+		_, _ = fmt.Fprintf(w, "_%s._\n\n", note)
 	}
 	if len(minor) > 0 {
 		plural := "s"
@@ -122,9 +117,9 @@ func mdWriteChangePointLine(w io.Writer, d *analyze.ChangePointDetail) {
 	if d.Slowdowns > 1 {
 		span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
 	}
-	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (p=%.4f, %s, %d runs after%s)\n",
+	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (%s, %d runs after%s)\n",
 		icon, d.PctChange, changePointLabel(d), truncSHA(d.CommitSHA),
-		fmtDur(d.BeforeMean), fmtDur(d.AfterMean), d.PValue,
+		fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 		d.Persistence, d.PostChangeRuns, span)
 }
 
@@ -137,28 +132,6 @@ func mdWriteStepRegressions(w io.Writer, findings []analyze.Finding) {
 		if d, ok := f.Detail.(analyze.ChangePointDetail); ok {
 			mdWriteChangePointLine(w, &d)
 		}
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func mdWriteOutliers(w io.Writer, findings []analyze.Finding) {
-	if len(findings) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "## Outliers (%d groups)\n", len(findings))
-	_, _ = fmt.Fprintln(w, "| Severity | Subject | Count | Worst Duration | Percentile | Commit |")
-	_, _ = fmt.Fprintln(w, "|----------|---------|-------|----------------|------------|--------|")
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.OutlierGroupDetail)
-		if !ok {
-			continue
-		}
-		subject := escMD(d.WorkflowName)
-		if d.JobName != "" {
-			subject += " / " + escMD(d.JobName)
-		}
-		_, _ = fmt.Fprintf(w, "| %s | %s | %d | %s | %s | `%s` |\n",
-			d.MaxSeverity, subject, d.Count, fmtDur(d.WorstDuration), fmtPercentile(d.WorstPercentile), truncSHA(d.WorstCommitSHA))
 	}
 	_, _ = fmt.Fprintln(w)
 }
@@ -177,24 +150,6 @@ func mdWriteFailures(w io.Writer, findings []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintf(w, "| %s | %.0f%% | %d/%d | %s | %s |\n",
 			escMD(d.Workflow), d.FailureRate*100, d.FailureCount, d.TotalRuns, d.FailureKind, d.Trend)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func mdWriteCost(w io.Writer, findings []analyze.Finding) {
-	if len(findings) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "## Cost (%d workflows)\n", len(findings))
-	_, _ = fmt.Fprintln(w, "| Workflow | Billable mins | Mins/day | Runs |")
-	_, _ = fmt.Fprintln(w, "|----------|---------------|----------|------|")
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.CostDetail)
-		if !ok {
-			continue
-		}
-		_, _ = fmt.Fprintf(w, "| %s | %.0f | %.0f | %d |\n",
-			escMD(d.Workflow), d.BillableMinutes, d.DailyRate, d.TotalRuns)
 	}
 	_, _ = fmt.Fprintln(w)
 }
@@ -223,39 +178,30 @@ func mdWritePipelines(w io.Writer, findings []analyze.Finding) {
 	}
 }
 
-func mdWriteRunners(w io.Writer, findings []analyze.Finding) {
+func mdWriteSteps(w io.Writer, findings []analyze.Finding, verbose bool) {
 	if len(findings) == 0 {
 		return
 	}
-	_, _ = fmt.Fprintln(w, "## Runner Sizing")
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.RunnerDetail)
-		if !ok {
-			continue
-		}
-		_, _ = fmt.Fprintf(w, "- **%s / %s** (%d cores): %s\n",
-			escMD(d.WorkflowName), escMD(d.JobName), d.Cores, d.Suggestion)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func mdWriteSteps(w io.Writer, findings []analyze.Finding) {
-	if len(findings) == 0 {
-		return
+	shown := len(findings)
+	if !verbose {
+		shown = min(5, shown)
 	}
 	_, _ = fmt.Fprintln(w, "## Step-Level Timing")
-	for _, f := range findings {
+	for _, f := range findings[:shown] {
 		d, ok := f.Detail.(analyze.StepTimingDetail)
 		if !ok {
 			continue
 		}
 		_, _ = fmt.Fprintf(w, "### %s / %s\n", escMD(d.WorkflowName), escMD(d.JobName))
-		_, _ = fmt.Fprintln(w, "| Step | Median | % of job | Volatility |")
-		_, _ = fmt.Fprintln(w, "|------|--------|----------|------------|")
+		_, _ = fmt.Fprintln(w, "| Step | Median | P95 | % of job |")
+		_, _ = fmt.Fprintln(w, "|------|--------|-----|----------|")
 		for _, st := range d.Steps {
-			_, _ = fmt.Fprintf(w, "| %s | %s | %.0f%% | %.1fx |\n",
-				escMD(st.Name), fmtDur(st.Median), st.PctOfJob, st.Volatility)
+			_, _ = fmt.Fprintf(w, "| %s | %s | %s | %.0f%% |\n",
+				escMD(st.Name), fmtDur(st.Median), fmtDur(st.P95), st.PctOfJob)
 		}
 		_, _ = fmt.Fprintln(w)
+	}
+	if hidden := len(findings) - shown; hidden > 0 {
+		_, _ = fmt.Fprintf(w, "_%s hidden — use -v to include them._\n\n", moreJobs(hidden))
 	}
 }

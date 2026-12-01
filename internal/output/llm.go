@@ -37,10 +37,14 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	g := groupByType(result.Findings)
 
 	llmWritePriorityFindings(w, &g)
-	llmWriteSummaryTable(w, g.Summaries)
-	llmWriteOscillating(w, g.Changepoints)
+	if note := oscillatingNote(g.Changepoints); note != "" {
+		_, _ = fmt.Fprintf(w, "\n%s.\n", note)
+	}
+	if result.Overview != nil {
+		_, _ = fmt.Fprintln(w)
+		writeOverviewMD(w, result.Overview, true)
+	}
 	llmWritePipelines(w, g.Pipelines)
-	llmWriteRunners(w, g.Runners)
 	if len(result.StepTotals) > 0 {
 		_, _ = fmt.Fprintln(w)
 		writeStepTotalsMD(w, result.StepTotals)
@@ -48,7 +52,6 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	llmWriteSteps(w, g.Steps)
 
 	llmWriteCaveats(w, result.Diagnostics)
-	llmWriteGlossary(w)
 
 	if err := l.writeRawData(w, result); err != nil {
 		return err
@@ -68,23 +71,11 @@ func llmWriteCaveats(w io.Writer, diags []diag.Diagnostic) {
 	}
 }
 
-func llmWriteGlossary(w io.Writer) {
-	_, _ = fmt.Fprint(w, `
-## Glossary
-
-- volatility: p95/median duration ratio per series — stable <1.3, variable 1.3-2x, spiky 2-3x, volatile >=3x
-- persistence: persistent = the shift held for the rest of the window; transient = it reverted; inconclusive = too few runs after the change to judge
-- q_value: false-discovery-rate adjusted p-value across all change points in this report; treat q > 0.05 as noise
-- billable minutes: per-job wall clock rounded up to whole minutes times the runner multiplier; self-hosted runners bill 0
-`)
-}
-
 func llmWritePriorityFindings(w io.Writer, g *groupedFindings) {
 	_, _ = fmt.Fprint(w, "## Priority Findings\n\n")
 	hasPriority := llmWritePriorityRegressions(w, "REGRESSION", g.Changepoints)
 	hasPriority = llmWritePriorityRegressions(w, "STEP REGRESSION", g.StepRegressions) || hasPriority
 	hasPriority = llmWritePriorityFailures(w, g.Failures) || hasPriority
-	hasPriority = llmWritePriorityCosts(w, g.Costs) || hasPriority
 	if !hasPriority {
 		_, _ = fmt.Fprint(w, "No critical findings.\n")
 	}
@@ -108,7 +99,7 @@ func llmWritePriorityRegressions(w io.Writer, tag string, changepoints []analyze
 		if d.Persistence == analyze.PersistencePersistent {
 			_, _ = fmt.Fprintf(w, " -- persistent over %d runs", d.PostChangeRuns)
 		}
-		_, _ = fmt.Fprintf(w, " (p=%.4f)\n", d.PValue)
+		_, _ = fmt.Fprintln(w)
 	}
 	return wrote
 }
@@ -148,59 +139,6 @@ func llmWritePriorityFailures(w io.Writer, failures []analyze.Finding) (wrote bo
 	return wrote
 }
 
-func llmWritePriorityCosts(w io.Writer, costs []analyze.Finding) (wrote bool) {
-	costShown := 0
-	for i := range costs {
-		if costShown == 3 {
-			break
-		}
-		d, ok := costs[i].Detail.(analyze.CostDetail)
-		if !ok || d.PriorityScore < minCostPriorityScore {
-			continue
-		}
-		costShown++
-		wrote = true
-		_, _ = fmt.Fprintf(w, "- **[COST]** %s: %.0f billable mins/day (%.0f total)\n",
-			d.Workflow, d.DailyRate, d.BillableMinutes)
-	}
-	return wrote
-}
-
-func llmWriteSummaryTable(w io.Writer, summaries []analyze.Finding) {
-	_, _ = fmt.Fprint(w, "\n## Workflow Summaries\n\n")
-	_, _ = fmt.Fprint(w, "| Workflow | Runs | Median | P95 | Queue | Total | Volatility |\n")
-	_, _ = fmt.Fprint(w, "|----------|------|--------|-----|-------|-------|------------|\n")
-	for _, f := range summaries {
-		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
-			continue
-		}
-		queueStr := "-"
-		if d.Queue.Median.Std() > 0 {
-			queueStr = fmtDur(d.Queue.Median)
-			if notableQueue(&d.Queue) {
-				queueStr += fmt.Sprintf(" (p95 %s)", fmtDur(d.Queue.P95))
-			}
-		}
-		_, _ = fmt.Fprintf(w, "| %s | %d | %s | %s | %s | %s | %s |\n",
-			escMD(d.Workflow), d.Stats.TotalRuns,
-			fmtDur(d.Stats.Median), fmtDur(d.Stats.P95),
-			queueStr,
-			fmtTotalTime(d.Stats.TotalTime), d.Stats.VolatilityLabel)
-	}
-}
-
-func llmWriteOscillating(w io.Writer, changepoints []analyze.Finding) {
-	jobs := oscillatingJobs(changepoints)
-	if len(jobs) == 0 {
-		return
-	}
-	_, _ = fmt.Fprint(w, "\n## Oscillating Jobs\n\nToo volatile for change detection; their change points are left out of this report.\n\n")
-	for _, j := range jobs {
-		_, _ = fmt.Fprintf(w, "- %s: %d shifts, was %s, now %s (%s)\n", j.name, j.shifts, fmtDur(j.was), fmtDur(j.now), j.trend())
-	}
-}
-
 func llmWritePipelines(w io.Writer, pipelines []analyze.Finding) {
 	if len(pipelines) == 0 {
 		return
@@ -231,25 +169,6 @@ func llmWritePipelines(w io.Writer, pipelines []analyze.Finding) {
 	}
 }
 
-func llmWriteRunners(w io.Writer, runners []analyze.Finding) {
-	if len(runners) == 0 {
-		return
-	}
-	_, _ = fmt.Fprint(w, "\n## Runner Sizing\n\n")
-	for _, f := range runners {
-		d, ok := f.Detail.(analyze.RunnerDetail)
-		if !ok {
-			continue
-		}
-		tag := d.Issue
-		if tag == analyze.IssueUndersized {
-			tag += "?"
-		}
-		_, _ = fmt.Fprintf(w, "- [%s] %s / %s (%s, %d cores): %s\n",
-			tag, d.WorkflowName, d.JobName, d.RunnerLabel, d.Cores, d.Suggestion)
-	}
-}
-
 func llmWriteSteps(w io.Writer, steps []analyze.Finding) {
 	if len(steps) == 0 {
 		return
@@ -263,12 +182,8 @@ func llmWriteSteps(w io.Writer, steps []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintf(w, "**%s / %s** (%d runs):\n", d.WorkflowName, d.JobName, d.TotalRuns)
 		for _, st := range d.Steps {
-			_, _ = fmt.Fprintf(w, "- %s: median %s, p95 %s (%.0f%% of job)",
+			_, _ = fmt.Fprintf(w, "- %s: median %s, p95 %s (%.0f%% of job)\n",
 				st.Name, fmtDur(st.Median), fmtDur(st.P95), st.PctOfJob)
-			if st.Volatility >= 2.0 {
-				_, _ = fmt.Fprintf(w, " [%.1fx volatile]", st.Volatility)
-			}
-			_, _ = fmt.Fprint(w, "\n")
 		}
 		_, _ = fmt.Fprint(w, "\n")
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +20,6 @@ const (
 	// failures is reported as the dominant cause rather than "spread across
 	// N steps".
 	dominantStepShare = 0.6
-	// minCostPriorityScore: a workflow below this priority score is not
-	// worth a cost callout.
-	minCostPriorityScore = 50
 )
 
 // wfJobKey scopes job lookups to their workflow — job names collide across
@@ -55,13 +53,10 @@ type groupedFindings struct {
 	Summaries    []analyze.Finding
 	Steps        []analyze.Finding
 	Pipelines    []analyze.Finding
-	Runners      []analyze.Finding
-	Outliers     []analyze.Finding
 	Changepoints []analyze.Finding
 	// StepRegressions are ordered by how much time the step gained, largest first.
 	StepRegressions []analyze.Finding
 	Failures        []analyze.Finding
-	Costs           []analyze.Finding
 }
 
 // groupByType splits findings into typed buckets.
@@ -75,18 +70,12 @@ func groupByType(findings []analyze.Finding) groupedFindings {
 			g.Steps = append(g.Steps, f)
 		case analyze.TypePipeline:
 			g.Pipelines = append(g.Pipelines, f)
-		case analyze.TypeRunner:
-			g.Runners = append(g.Runners, f)
-		case analyze.TypeOutlier:
-			g.Outliers = append(g.Outliers, f)
 		case analyze.TypeChangepoint:
 			g.Changepoints = append(g.Changepoints, f)
 		case analyze.TypeStepChangepoint:
 			g.StepRegressions = append(g.StepRegressions, f)
 		case analyze.TypeFailure:
 			g.Failures = append(g.Failures, f)
-		case analyze.TypeCost:
-			g.Costs = append(g.Costs, f)
 		}
 	}
 	slices.SortStableFunc(g.StepRegressions, func(a, b analyze.Finding) int {
@@ -125,12 +114,6 @@ func fmtDur(ad analyze.Duration) string {
 		return fmt.Sprintf("%dm", m)
 	}
 	return fmt.Sprintf("%dm%02ds", m, s)
-}
-
-// fmtPercentile floors for display: "p100 — slower than 100% of runs" would
-// include the run itself.
-func fmtPercentile(p float64) string {
-	return fmt.Sprintf("p%.0f", math.Floor(p))
 }
 
 // escMD escapes pipes so names can't break markdown table rows.
@@ -227,43 +210,122 @@ func jobLabel(workflow, job string) string {
 	return workflow + " / " + job
 }
 
-type oscillatingJob struct {
-	name     string
-	shifts   int
-	was, now analyze.Duration // before the first shift, at the end of the window
-	first    int              // series position of that first shift
-}
-
-func (j *oscillatingJob) trend() string {
-	switch {
-	case j.now > j.was+j.was/10:
-		return "trending up"
-	case j.now < j.was-j.was/10:
-		return "trending down"
-	}
-	return "stable"
-}
-
-// oscillatingJobs folds oscillating change points into one entry per job.
-func oscillatingJobs(changepoints []analyze.Finding) []*oscillatingJob {
-	bySeries := make(map[wfJobKey]*oscillatingJob)
-	var jobs []*oscillatingJob
+// oscillatingNote counts the change points that sit on jobs too volatile to
+// judge; "" when there are none.
+func oscillatingNote(changepoints []analyze.Finding) string {
+	jobs := make(map[wfJobKey]struct{})
+	shifts := 0
 	for _, f := range changepoints {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok || d.Category != analyze.CategoryOscillating {
 			continue
 		}
-		key := wfJobKey{d.WorkflowName, d.JobName}
-		j := bySeries[key]
-		if j == nil {
-			j = &oscillatingJob{name: jobLabel(d.WorkflowName, d.JobName), first: d.ChangeIdx, was: d.BeforeMean, now: d.CurrentLevel}
-			bySeries[key] = j
-			jobs = append(jobs, j)
-		}
-		j.shifts++
-		if d.ChangeIdx < j.first {
-			j.first, j.was = d.ChangeIdx, d.BeforeMean
-		}
+		shifts++
+		jobs[wfJobKey{d.WorkflowName, d.JobName}] = struct{}{}
 	}
-	return jobs
+	if shifts == 0 {
+		return ""
+	}
+	points, noun := "change points", "jobs"
+	if shifts == 1 {
+		points = "change point"
+	}
+	if len(jobs) == 1 {
+		noun = "job"
+	}
+	return fmt.Sprintf("%d %s on %d oscillating %s left out: too volatile for change detection", shifts, points, len(jobs), noun)
+}
+
+// moreJobs words how many jobs a section leaves out.
+func moreJobs(hidden int) string {
+	if hidden == 1 {
+		return "1 more job"
+	}
+	return fmt.Sprintf("%d more jobs", hidden)
+}
+
+// maxOverviewRows is how many overview rows the formats print; the rest fold
+// into one line.
+const maxOverviewRows = 10
+
+// overviewShown is the overview as the formats print it: the largest rows,
+// and one share for the rows past maxOverviewRows together with those the
+// analyzer already folded.
+func overviewShown(o *analyze.Overview) (rows []analyze.OverviewRow, rest analyze.OverviewShare) {
+	rows = o.Rows[:min(maxOverviewRows, len(o.Rows))]
+	if o.Other != nil {
+		rest = *o.Other
+	}
+	for i := len(rows); i < len(o.Rows); i++ {
+		rest.Rows++
+		rest.RunnerHoursPerWeek += o.Rows[i].RunnerHoursPerWeek
+		rest.PctOfJobTime += o.Rows[i].PctOfJobTime
+	}
+	return rows, rest
+}
+
+func overviewLabel(r *analyze.OverviewRow) string {
+	if r.JobGroup == "" {
+		return r.Workflow
+	}
+	return r.Workflow + " / " + r.JobGroup
+}
+
+// overviewLost says how much of the job time went into runs that did not
+// succeed; "" when none did.
+func overviewLost(o *analyze.Overview) string {
+	const lost = "%s runner hours per week (%.0f%%) ran in %s runs"
+	cancelled, failed := o.Cancelled, o.Failed
+	switch {
+	case cancelled.RunnerHoursPerWeek > 0 && failed.RunnerHoursPerWeek > 0:
+		return fmt.Sprintf(lost+", %s (%.0f%%) in failed runs", fmtNumber(cancelled.RunnerHoursPerWeek), cancelled.PctOfJobTime, "cancelled",
+			fmtNumber(failed.RunnerHoursPerWeek), failed.PctOfJobTime)
+	case cancelled.RunnerHoursPerWeek > 0:
+		return fmt.Sprintf(lost, fmtNumber(cancelled.RunnerHoursPerWeek), cancelled.PctOfJobTime, "cancelled")
+	case failed.RunnerHoursPerWeek > 0:
+		return fmt.Sprintf(lost, fmtNumber(failed.RunnerHoursPerWeek), failed.PctOfJobTime, "failed")
+	}
+	return ""
+}
+
+// fmtNumber prints a rate with one decimal, and none when it is zero.
+func fmtNumber(v float64) string {
+	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
+}
+
+// writeOverviewMD prints the overview as a markdown table, with the queue
+// time of the rows that carry one when withQueue is set.
+func writeOverviewMD(w io.Writer, o *analyze.Overview, withQueue bool) {
+	_, _ = fmt.Fprintf(w, "## Where the time goes\n\n%s runner hours per week.", fmtNumber(o.RunnerHoursPerWeek))
+	if lost := overviewLost(o); lost != "" {
+		_, _ = fmt.Fprintf(w, " %s.", lost)
+	}
+	queueHeader, queueRule, noQueue := "", "", ""
+	if withQueue {
+		queueHeader, queueRule, noQueue = " Queue |", "-------|", " - |"
+	}
+	_, _ = fmt.Fprintf(w, "\n\n| Workflow | Runs/week | Typical | Slow |%s Runner h/week | Share |\n", queueHeader)
+	_, _ = fmt.Fprintf(w, "|----------|-----------|---------|------|%s---------------|-------|\n", queueRule)
+	rows, rest := overviewShown(o)
+	for i := range rows {
+		queue := noQueue
+		if q := rows[i].Queue; withQueue && q != nil && q.Median.Std() > 0 {
+			queue = " " + fmtDur(q.Median)
+			if notableQueue(q) {
+				queue += fmt.Sprintf(" (p95 %s)", fmtDur(q.P95))
+			}
+			queue += " |"
+		}
+		_, _ = fmt.Fprintf(w, "| %s | %s | %s | %s |%s %s | %.0f%% |\n",
+			escMD(overviewLabel(&rows[i])), fmtNumber(rows[i].RunsPerWeek), fmtDur(rows[i].Typical), fmtDur(rows[i].Slow),
+			queue, fmtNumber(rows[i].RunnerHoursPerWeek), rows[i].PctOfJobTime)
+	}
+	if rest.Rows > 0 {
+		queue := ""
+		if withQueue {
+			queue = " |"
+		}
+		_, _ = fmt.Fprintf(w, "| %d more | | | |%s %s | %.0f%% |\n", rest.Rows, queue, fmtNumber(rest.RunnerHoursPerWeek), rest.PctOfJobTime)
+	}
+	_, _ = fmt.Fprintln(w)
 }

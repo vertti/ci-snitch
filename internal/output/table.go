@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
 )
@@ -32,7 +33,7 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		_, _ = fmt.Fprintf(w, "%s%sPARTIAL DATA:%s %s\n\n", p.bold, p.yellow, p.reset, notice)
 	}
 
-	if len(result.Findings) == 0 {
+	if len(result.Findings) == 0 && result.Overview == nil {
 		_, _ = fmt.Fprintln(w, "No findings.")
 		return out.Err()
 	}
@@ -41,8 +42,11 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 
 	if len(g.Summaries) > 0 {
 		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
-		p.writeSummaryTable(w, g.Summaries)
 	}
+	if result.Overview != nil {
+		p.writeOverview(w, result.Overview)
+	}
+	p.writeJobRows(w, g.Summaries)
 
 	if len(result.StepTotals) > 0 {
 		p.writeStepTotals(w, result.StepTotals)
@@ -56,20 +60,8 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writePipelineTable(w, g.Pipelines)
 	}
 
-	if len(g.Runners) > 0 {
-		p.writeRunnerTable(w, g.Runners)
-	}
-
-	if len(g.Costs) > 0 {
-		p.writeCostTable(w, g.Costs)
-	}
-
 	if len(g.Failures) > 0 {
 		p.writeFailureTable(w, g.Failures)
-	}
-
-	if len(g.Outliers) > 0 {
-		p.writeOutlierTable(w, g.Outliers)
 	}
 
 	if len(g.Changepoints) > 0 {
@@ -96,7 +88,6 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 func (p *palette) writeTriageHeader(w io.Writer, summaries, changepoints, failures []analyze.Finding) {
 	_, _ = fmt.Fprintf(w, "%s── Triage ──%s\n", p.dim, p.reset)
 	p.writeTriageTopCITime(w, summaries)
-	p.writeTriageVolatile(w, summaries)
 	p.writeTriageRegressions(w, changepoints)
 	p.writeTriageFailing(w, failures)
 	_, _ = fmt.Fprintln(w)
@@ -114,30 +105,6 @@ func (p *palette) writeTriageTopCITime(w io.Writer, summaries []analyze.Finding)
 			_, _ = fmt.Fprint(w, "  ")
 		}
 		_, _ = fmt.Fprintf(w, "%s%s%s %s(%s)%s", p.bold, d.Workflow, p.reset, p.dim, fmtTotalTime(d.Stats.TotalTime), p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func (p *palette) writeTriageVolatile(w io.Writer, summaries []analyze.Finding) {
-	var volatile []string
-	for _, f := range summaries {
-		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
-			continue
-		}
-		if d.Stats.VolatilityLabel == analyze.VolatilityVolatile || d.Stats.VolatilityLabel == analyze.VolatilitySpiky {
-			volatile = append(volatile, d.Workflow)
-		}
-	}
-	if len(volatile) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  %sUnpredictable:%s  ", p.dim, p.reset)
-	for i, name := range volatile {
-		if i > 0 {
-			_, _ = fmt.Fprint(w, ", ")
-		}
-		_, _ = fmt.Fprintf(w, "%s%s%s", p.yellow, name, p.reset)
 	}
 	_, _ = fmt.Fprintln(w)
 }
@@ -186,110 +153,75 @@ func (p *palette) writeTriageFailing(w io.Writer, failures []analyze.Finding) {
 	_, _ = fmt.Fprintln(w)
 }
 
-func (p *palette) writeSummaryTable(w io.Writer, findings []analyze.Finding) {
-	// Findings are already sorted by total CI time descending from the analyzer.
-	// Split into multi-job and single-job workflows so each group gets its own
-	// tabwriter context -- prevents a long name in one group from blowing up
-	// column widths in the other.
-	var multiJob, singleJob []indexedFinding
-	for i, f := range findings {
+// writeOverview prints where the job time goes: the largest rows, one line
+// for the rest, and what ran in runs that did not succeed.
+func (p *palette) writeOverview(w io.Writer, o *analyze.Overview) {
+	_, _ = fmt.Fprintf(w, "%s── Where the time goes: %s runner hours per week ──%s\n", p.dim, fmtNumber(o.RunnerHoursPerWeek), p.reset)
+	rows, rest := overviewShown(o)
+	table := [][]string{{"", "RUNS/WEEK", "TYPICAL", "SLOW", "RUNNER H/WEEK", "SHARE"}}
+	tags := []string{""}
+	for i := range rows {
+		table = append(table, []string{
+			overviewLabel(&rows[i]), fmtNumber(rows[i].RunsPerWeek), fmtDur(rows[i].Typical), fmtDur(rows[i].Slow),
+			fmtNumber(rows[i].RunnerHoursPerWeek), fmt.Sprintf("%.0f%%", rows[i].PctOfJobTime),
+		})
+		tag := ""
+		if rows[i].Queue != nil {
+			tag = p.fmtQueueTime(*rows[i].Queue)
+		}
+		tags = append(tags, tag)
+	}
+	if rest.Rows > 0 {
+		table = append(table, []string{fmt.Sprintf("%d more", rest.Rows), "", "", "", fmtNumber(rest.RunnerHoursPerWeek), fmt.Sprintf("%.0f%%", rest.PctOfJobTime)})
+		tags = append(tags, "")
+	}
+
+	widths := make([]int, len(table[0]))
+	for _, cells := range table {
+		for i, cell := range cells {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	for r, cells := range table {
+		color, reset := "", ""
+		if r == 0 {
+			color, reset = p.dim, p.reset
+		}
+		_, _ = fmt.Fprintf(w, "  %s%-*s", color, widths[0], cells[0])
+		for i := 1; i < len(cells); i++ {
+			_, _ = fmt.Fprintf(w, "  %*s", widths[i], cells[i])
+		}
+		_, _ = fmt.Fprintf(w, "%s%s\n", reset, tags[r])
+	}
+	if lost := overviewLost(o); lost != "" {
+		_, _ = fmt.Fprintf(w, "  %s%s.%s\n", p.dim, lost, p.reset)
+	}
+	_, _ = fmt.Fprintln(w)
+}
+
+// writeJobRows prints the jobs of each workflow that has more than one.
+func (p *palette) writeJobRows(w io.Writer, findings []analyze.Finding) {
+	for _, f := range findings {
 		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
+		// Workflows with ≤2 runs: don't expand job tree (stats are meaningless)
+		if !ok || len(d.Jobs) < 2 || d.Stats.TotalRuns <= 2 {
 			continue
 		}
-		// Workflows with ≤2 runs: don't expand job tree (stats are meaningless)
-		if len(d.Jobs) > 1 && d.Stats.TotalRuns > 2 {
-			multiJob = append(multiJob, indexedFinding{i, f})
-		} else {
-			singleJob = append(singleJob, indexedFinding{i, f})
-		}
-	}
-
-	firstIdx := 0
-	if len(multiJob) > 0 {
-		firstIdx = multiJob[0].idx
-	} else if len(singleJob) > 0 {
-		firstIdx = singleJob[0].idx
-	}
-
-	// Multi-job workflows: each gets its own tabwriter for the job tree.
-	for _, mf := range multiJob {
-		d, _ := mf.finding.Detail.(analyze.SummaryDetail)
-		marker := p.mostCITimeMarker(mf.idx, firstIdx, len(findings))
-		volTag := p.fmtVolatility(d.Stats.VolatilityLabel)
-		queueTag := p.fmtQueueTime(d.Queue)
-
-		_, _ = fmt.Fprintf(w, "%s%s%s  %d runs, median %s%s%s, p95 %s%s%s, total %s%s%s%s%s%s\n",
-			p.bold, d.Workflow, p.reset,
-			d.Stats.TotalRuns,
-			p.cyan, fmtDur(d.Stats.Median), p.reset,
-			p.cyan, fmtDur(d.Stats.P95), p.reset,
-			p.bold, fmtTotalTime(d.Stats.TotalTime), p.reset,
-			volTag, queueTag, marker)
-
+		_, _ = fmt.Fprintf(w, "%s%s%s\n", p.bold, d.Workflow, p.reset)
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for j, job := range d.Jobs {
 			prefix := "  |-"
 			if j == len(d.Jobs)-1 {
 				prefix = "  `-"
 			}
-			jobVol := p.fmtVolatility(job.Stats.VolatilityLabel)
-			_, _ = fmt.Fprintf(tw, "%s%s%s %s\t%d runs\tmedian %s\tp95 %s\tmin %s\tmax %s%s\n",
+			_, _ = fmt.Fprintf(tw, "%s%s%s %s\t%d runs\tmedian %s\tp95 %s\tmin %s\tmax %s\n",
 				p.dim, prefix, p.reset, job.Name,
 				job.Stats.TotalRuns,
 				fmtDur(job.Stats.Median), fmtDur(job.Stats.P95),
-				fmtDur(job.Stats.Min), fmtDur(job.Stats.Max),
-				jobVol)
+				fmtDur(job.Stats.Min), fmtDur(job.Stats.Max))
 		}
 		_ = tw.Flush()
 		_, _ = fmt.Fprintln(w)
-	}
-
-	// Single-job workflows: aligned together in one tabwriter block.
-	if len(singleJob) > 0 {
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, sf := range singleJob {
-			d, _ := sf.finding.Detail.(analyze.SummaryDetail)
-			marker := p.mostCITimeMarker(sf.idx, firstIdx, len(findings))
-			volTag := p.fmtVolatility(d.Stats.VolatilityLabel)
-			queueTag := p.fmtQueueTime(d.Queue)
-
-			_, _ = fmt.Fprintf(tw, "%s%s%s\t%d runs\tmedian %s%s%s\tp95 %s%s%s\ttotal %s%s%s%s%s%s\n",
-				p.bold, d.Workflow, p.reset,
-				d.Stats.TotalRuns,
-				p.cyan, fmtDur(d.Stats.Median), p.reset,
-				p.cyan, fmtDur(d.Stats.P95), p.reset,
-				p.bold, fmtTotalTime(d.Stats.TotalTime), p.reset,
-				volTag, queueTag, marker)
-		}
-		_ = tw.Flush()
-		_, _ = fmt.Fprintln(w)
-	}
-
-}
-
-type indexedFinding struct {
-	idx     int
-	finding analyze.Finding
-}
-
-func (p *palette) mostCITimeMarker(idx, firstIdx, total int) string {
-	if idx == firstIdx && total > 1 {
-		return p.red + " << most CI time" + p.reset
-	}
-	return ""
-}
-
-func (p *palette) fmtVolatility(label string) string {
-	switch label {
-	case analyze.VolatilityVolatile:
-		return " " + p.red + "[volatile]" + p.reset
-	case analyze.VolatilitySpiky:
-		return " " + p.yellow + "[spiky]" + p.reset
-	case analyze.VolatilityVariable:
-		return " " + p.dim + "[variable]" + p.reset
-	default:
-		return ""
 	}
 }
 
@@ -329,20 +261,15 @@ func (p *palette) writeStepTable(w io.Writer, findings []analyze.Finding, verbos
 
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, st := range d.Steps {
-			volTag := ""
-			if st.Volatility >= 2.0 {
-				volTag = fmt.Sprintf(" %s[%.1fx]%s", p.yellow, st.Volatility, p.reset)
-			}
-			_, _ = fmt.Fprintf(tw, "    %s\tmedian %s\tp95 %s\t%s%.0f%% of job%s%s\n",
+			_, _ = fmt.Fprintf(tw, "    %s\tmedian %s\tp95 %s\t%s%.0f%% of job%s\n",
 				st.Name,
 				fmtDur(st.Median), fmtDur(st.P95),
-				p.dim, st.PctOfJob, p.reset,
-				volTag)
+				p.dim, st.PctOfJob, p.reset)
 		}
 		_ = tw.Flush()
 	}
 	if len(findings) > shown {
-		_, _ = fmt.Fprintf(w, "  %s(%d more jobs hidden, use -v to show)%s\n", p.dim, len(findings)-shown, p.reset)
+		_, _ = fmt.Fprintf(w, "  %s(%s hidden, use -v to show)%s\n", p.dim, moreJobs(len(findings)-shown), p.reset)
 	}
 	_, _ = fmt.Fprintln(w)
 }
@@ -385,71 +312,6 @@ func (p *palette) writePipelineTable(w io.Writer, findings []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-}
-
-func (p *palette) writeRunnerTable(w io.Writer, findings []analyze.Finding) {
-	_, _ = fmt.Fprintf(w, "%s── Runner Sizing ──%s\n", p.dim, p.reset)
-
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.RunnerDetail)
-		if !ok {
-			continue
-		}
-		icon := p.yellow + "▼" + p.reset // oversized: downsize
-		if d.Issue == analyze.IssueUndersized {
-			icon = p.cyan + "▲" + p.reset // undersized: upsize
-		}
-		_, _ = fmt.Fprintf(tw, "  %s %s / %s\t%s%d cores%s\tmedian %s\t%s\n",
-			icon, d.WorkflowName, d.JobName,
-			p.bold, d.Cores, p.reset,
-			fmtDur(d.MedianDur),
-			d.Suggestion)
-	}
-	_ = tw.Flush()
-	_, _ = fmt.Fprintln(w)
-}
-
-func (p *palette) writeCostTable(w io.Writer, findings []analyze.Finding) {
-	shown := min(5, len(findings))
-	header := fmt.Sprintf("%d workflows", len(findings))
-	if shown < len(findings) {
-		header = fmt.Sprintf("top %d of %d", shown, len(findings))
-	}
-	_, _ = fmt.Fprintf(w, "%s── CI Cost (%s) ──%s\n", p.dim, header, p.reset)
-
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.StripEscape)
-	for _, f := range findings[:shown] {
-		d, ok := f.Detail.(analyze.CostDetail)
-		if !ok {
-			continue
-		}
-
-		_, _ = fmt.Fprintf(tw, "  %s%s%s\t%s%.0f mins%s\t%s(%.0f/day)%s\t%s%d runs%s\n",
-			esc(p.bold), d.Workflow, esc(p.reset),
-			esc(p.cyan), d.BillableMinutes, esc(p.reset),
-			esc(p.dim), d.DailyRate, esc(p.reset),
-			esc(p.dim), d.TotalRuns, esc(p.reset))
-
-		// Show top 3 costliest jobs
-		limit := min(3, len(d.Jobs))
-		for i := range limit {
-			j := d.Jobs[i]
-			mult := ""
-			if j.Multiplier > 1 {
-				mult = fmt.Sprintf(" %s(%.0fx)%s", esc(p.yellow), j.Multiplier, esc(p.reset))
-			}
-			_, _ = fmt.Fprintf(tw, "  %s  %s%s\t%s%.0f mins%s%s\n",
-				esc(p.dim), j.Name, esc(p.reset),
-				esc(p.dim), j.BillableMinutes, esc(p.reset),
-				mult)
-		}
-	}
-	_ = tw.Flush()
-	if len(findings) > shown {
-		_, _ = fmt.Fprintf(w, "  %s(%d more workflows not shown)%s\n", p.dim, len(findings)-shown, p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
 }
 
 func (p *palette) writeFailureTable(w io.Writer, findings []analyze.Finding) {
@@ -514,64 +376,9 @@ func (p *palette) writeFailureTable(w io.Writer, findings []analyze.Finding) {
 	_, _ = fmt.Fprintln(w)
 }
 
-func (p *palette) writeOutlierTable(w io.Writer, findings []analyze.Finding) {
-	// Findings are already grouped by postprocessor into OutlierGroupDetail.
-	// Sort by worst duration descending.
-	sorted := make([]analyze.Finding, len(findings))
-	copy(sorted, findings)
-	slices.SortFunc(sorted, func(a, b analyze.Finding) int {
-		ad, _ := a.Detail.(analyze.OutlierGroupDetail)
-		bd, _ := b.Detail.(analyze.OutlierGroupDetail)
-		if bd.WorstDuration > ad.WorstDuration {
-			return 1
-		}
-		if bd.WorstDuration < ad.WorstDuration {
-			return -1
-		}
-		return 0
-	})
-
-	_, _ = fmt.Fprintf(w, "%s── Outliers (%d groups) ──%s\n", p.dim, len(sorted), p.reset)
-
-	maxSubject := 0
-	for _, f := range sorted {
-		d, _ := f.Detail.(analyze.OutlierGroupDetail)
-		subject := d.WorkflowName
-		if d.JobName != "" {
-			subject += " / " + d.JobName
-		}
-		if len(subject) > maxSubject {
-			maxSubject = len(subject)
-		}
-	}
-
-	for _, f := range sorted {
-		d, _ := f.Detail.(analyze.OutlierGroupDetail)
-		subject := d.WorkflowName
-		if d.JobName != "" {
-			subject += " / " + d.JobName
-		}
-		durColor := p.yellow
-		if d.MaxSeverity == analyze.SeverityCritical {
-			durColor = p.red
-		}
-		countStr := fmt.Sprintf("%dx", d.Count)
-		if d.Count == 1 {
-			countStr = "  "
-		}
-		_, _ = fmt.Fprintf(w, "  %s %-*s  %s%-3s%s %s%-8s%s %s%s%s  %s%s%s\n",
-			p.severityDot(d.MaxSeverity), maxSubject, subject,
-			p.bold, countStr, p.reset,
-			durColor, fmtDur(d.WorstDuration), p.reset,
-			p.dim, fmtPercentile(d.WorstPercentile), p.reset,
-			p.dim, truncSHA(d.WorstCommitSHA), p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
 func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding, verbose bool) {
 	// Split by category (set by postprocessor)
-	var actionable, oscillating, minor []analyze.Finding
+	var actionable, minor []analyze.Finding
 	for _, f := range findings {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok {
@@ -579,7 +386,6 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		}
 		switch d.Category {
 		case analyze.CategoryOscillating:
-			oscillating = append(oscillating, f)
 		case analyze.CategoryMinor, analyze.CategoryReverted:
 			minor = append(minor, f)
 		default: // regression, speedup
@@ -593,44 +399,29 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		_, _ = fmt.Fprintln(w)
 	}
 
-	if len(oscillating) > 0 {
-		p.writeOscillatingJobs(w, oscillating)
+	oscillating := oscillatingNote(findings)
+	if oscillating != "" {
+		_, _ = fmt.Fprintf(w, "  %s(%s)%s\n", p.dim, oscillating, p.reset)
 	}
 
 	switch {
 	case verbose && len(minor) > 0:
+		if oscillating != "" {
+			_, _ = fmt.Fprintln(w)
+		}
 		_, _ = fmt.Fprintf(w, "%s── Change Points (minor or reverted, %d) ──%s\n", p.dim, len(minor), p.reset)
 		p.writeChangePointRows(w, minor)
 		_, _ = fmt.Fprintln(w)
 	case len(minor) > 0:
 		_, _ = fmt.Fprintf(w, "  %s(%d minor or reverted change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
+	case oscillating != "":
+		_, _ = fmt.Fprintln(w)
 	}
-
-}
-
-// writeOscillatingJobs summarizes jobs with 3+ change points — these are volatile, not changing.
-func (p *palette) writeOscillatingJobs(w io.Writer, findings []analyze.Finding) {
-	jobs := oscillatingJobs(findings)
-	_, _ = fmt.Fprintf(w, "%s── Oscillating Jobs (%d jobs, too volatile for reliable change detection) ──%s\n", p.dim, len(jobs), p.reset)
-	for _, j := range jobs {
-		icon := p.yellow + "~" + p.reset
-		color := p.dim
-		switch j.trend() {
-		case "trending up":
-			color = p.red
-		case "trending down":
-			color = p.green
-		}
-		_, _ = fmt.Fprintf(w, "  %s %s  %s%d shifts%s, was %s now %s (%s)\n",
-			icon, j.name, p.dim, j.shifts, p.reset,
-			fmtDur(j.was), fmtDur(j.now), color+j.trend()+p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
 }
 
 func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.StripEscape)
-	_, _ = fmt.Fprintf(tw, "  %sDIR\tJOB\tCHANGE\tBEFORE\tAFTER\tDATE\tCOMMIT\tP-VALUE\tSTATUS%s\n",
+	_, _ = fmt.Fprintf(tw, "  %sDIR\tJOB\tCHANGE\tBEFORE\tAFTER\tDATE\tCOMMIT\tSTATUS%s\n",
 		p.dim, p.reset)
 	for _, f := range findings {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
@@ -652,13 +443,12 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 			status += fmt.Sprintf(" (%d slowdowns)", d.Slowdowns)
 		}
 
-		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s%s%s\t%s\t%s\t%s\t%s%s%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s%s%s\t%s\t%s\t%s\t%s%s%s\t%s\n",
 			icon, changePointLabel(&d),
 			esc(changeColor), fmt.Sprintf("%+.0f%%", d.PctChange), esc(p.reset),
 			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 			d.Date.Format("2006-01-02"),
 			esc(p.dim), truncSHA(d.CommitSHA), esc(p.reset),
-			p.fmtPValueStr(d.PValue),
 			status)
 	}
 	_ = tw.Flush()
@@ -667,20 +457,6 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 // esc wraps an ANSI code in tabwriter escape markers so it's not counted for column width.
 func esc(code string) string {
 	return "\xff" + code + "\xff"
-}
-
-func (p *palette) fmtPValueStr(pval float64) string {
-	s := fmt.Sprintf("%.4f", pval)
-	var color string
-	switch {
-	case pval < 0.01:
-		color = p.green
-	case pval < 0.05:
-		color = p.yellow
-	default:
-		color = p.dim
-	}
-	return esc(color) + s + esc(p.reset)
 }
 
 func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
@@ -696,23 +472,8 @@ func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
 	}
 }
 
-// severityDot returns a colored dot. Single visible char so alignment is consistent.
-func (p *palette) severityDot(severity string) string {
-	switch severity {
-	case analyze.SeverityCritical:
-		return p.red + "●" + p.reset
-	case analyze.SeverityWarning:
-		return p.yellow + "●" + p.reset
-	default:
-		return p.dim + "●" + p.reset
-	}
-}
-
 func (p *palette) writeLegend(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "\n%s", p.dim)
-	_, _ = fmt.Fprint(w, "Volatility (p95/median): [variable] 1.3-2x  [spiky] 2-3x  [volatile] >3x\n")
-	_, _ = fmt.Fprintf(w, "Outliers: %s●%s critical (p99+)  %s●%s warning (p95+)  %s●%s info\n",
-		p.red, p.dim, p.yellow, p.dim, p.dim, p.dim)
 	_, _ = fmt.Fprint(w, "Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs\n")
 	_, _ = fmt.Fprintf(w, "%s", p.reset)
 }

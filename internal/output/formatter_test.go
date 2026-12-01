@@ -62,6 +62,14 @@ func testResult() *analyze.AnalysisResult {
 				},
 			},
 		},
+		Overview: &analyze.Overview{
+			Weeks: 4.4, RunnerHoursPerWeek: 0.9,
+			Rows: []analyze.OverviewRow{
+				{Workflow: "CI", JobGroup: "build", RunsPerWeek: 11.3, Typical: dur(3 * time.Minute), Slow: dur(4 * time.Minute), RunnerHoursPerWeek: 0.6, PctOfJobTime: 62},
+				{Workflow: "CI", JobGroup: "test", RunsPerWeek: 11.3, Typical: dur(2 * time.Minute), Slow: dur(3 * time.Minute), RunnerHoursPerWeek: 0.3, PctOfJobTime: 38},
+			},
+			Failed: analyze.OverviewShare{RunnerHoursPerWeek: 0.1, PctOfJobTime: 9},
+		},
 		Meta: analyze.ResultMeta{
 			TotalRuns:   50,
 			TimeRange:   [2]time.Time{time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)},
@@ -106,7 +114,7 @@ func TestLLMFormatter(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "# CI Performance Report")
 	assert.Contains(t, out, "## Priority Findings")
-	assert.Contains(t, out, "## Workflow Summaries")
+	assert.Contains(t, out, "## Where the time goes")
 	assert.Contains(t, out, "## Raw Data")
 	assert.Contains(t, out, "```json")
 }
@@ -135,7 +143,7 @@ func TestTableFormatter(t *testing.T) {
 	assert.Contains(t, out, "50 runs")
 	assert.Contains(t, out, "build")
 	assert.Contains(t, out, "test")
-	assert.Contains(t, out, "Outliers")
+	assert.NotContains(t, out, "Outliers")
 	assert.Contains(t, out, "Change Points")
 	assert.Contains(t, out, "50 runs analyzed")
 }
@@ -191,22 +199,16 @@ func TestMarkdownFormatter(t *testing.T) {
 	assert.Contains(t, out, "▲")
 	assert.NotContains(t, out, "**slowdown")
 
-	// Outlier section renders grouped data with table rows
-	assert.Contains(t, out, "## Outliers (2 groups)")
-	assert.Contains(t, out, "| Count |")
-	assert.Contains(t, out, "| critical | CI / build | 5 | 15m")
-	assert.Contains(t, out, "p99")
+	assert.NotContains(t, out, "Outliers")
 
 	// Parity with table/JSON (U4): the README markets markdown for PR
 	// comments alongside failure/cost/pipeline features.
 	assert.Contains(t, out, "## Failure Rates")
 	assert.Contains(t, out, "| 15% |")
-	assert.Contains(t, out, "## Cost")
-	assert.Contains(t, out, "| 500 |")
+	assert.NotContains(t, out, "## Cost")
 	assert.Contains(t, out, "## Pipeline Structure")
 	assert.Contains(t, out, "deploy-stage")
-	assert.Contains(t, out, "## Runner Sizing")
-	assert.Contains(t, out, "consider downsizing")
+	assert.NotContains(t, out, "Runner Sizing")
 	assert.Contains(t, out, "## Step-Level Timing")
 	assert.Contains(t, out, "docker build")
 }
@@ -338,22 +340,18 @@ func TestTableFormatter_AllSections(t *testing.T) {
 
 	out := buf.String()
 	assert.Contains(t, out, "Triage")
-	assert.Contains(t, out, "CI Cost")
-	assert.Contains(t, out, "500 mins")
+	assert.NotContains(t, out, "CI Cost")
 	assert.Contains(t, out, "Failure Rates")
 	assert.Contains(t, out, "15%")
-	assert.Contains(t, out, "Outliers")
-	assert.Contains(t, out, "5x")
+	assert.NotContains(t, out, "Outliers")
 	assert.Contains(t, out, "Change Points")
 	assert.Contains(t, out, "build")
-	assert.Contains(t, out, "Volatility")
+	assert.NotContains(t, out, "Volatility")
 	// Pipeline table (was 0% covered)
 	assert.Contains(t, out, "deploy-stage")
 	assert.Contains(t, out, "critical path")
 	assert.Contains(t, out, "~8m/run if parallel", "sequential stages show the savings upper bound")
-	// Runner sizing table (was 0% covered; "oversized" renders as the ▼ icon)
-	assert.Contains(t, out, "16 cores")
-	assert.Contains(t, out, "consider downsizing")
+	assert.NotContains(t, out, "Runner Sizing")
 }
 
 func TestLLMFormatter_RawOutputWritesJSONFile(t *testing.T) {
@@ -385,7 +383,7 @@ func TestLLM_CategoryBreakdownDeterministic(t *testing.T) {
 		"ties break lexicographically")
 }
 
-func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
+func TestLLM_BriefingIncludesCaveats(t *testing.T) {
 	result := richTestResult()
 	result.Diagnostics = []diag.Diagnostic{
 		diag.New(diag.Warn, diag.KindPartialData, "graphql", "3 runs exceed 50 jobs; extra entries were not fetched"),
@@ -396,23 +394,6 @@ func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "## Data Caveats", "an LLM consumer must see partial-data caveats")
 	assert.Contains(t, out, "extra entries were not fetched")
-	assert.Contains(t, out, "## Glossary", "volatility/persistence semantics live only in the table legend otherwise")
-	assert.Contains(t, out, "volatile")
-	assert.Contains(t, out, "persistent")
-}
-
-func TestLLM_CostPriorityRequiresMeaningfulScore(t *testing.T) {
-	// A 2-minute-a-day workflow is not a priority finding.
-	result := &analyze.AnalysisResult{
-		Findings: []analyze.Finding{{
-			Type: analyze.TypeCost, Severity: analyze.SeverityInfo,
-			Detail: analyze.CostDetail{Workflow: "tiny", DailyRate: 2, BillableMinutes: 20, PriorityScore: 4},
-		}},
-	}
-	var buf bytes.Buffer
-	require.NoError(t, LLMFormatter{}.Format(&buf, result))
-	assert.NotContains(t, buf.String(), "[COST]",
-		"a negligible-score workflow is not a priority finding")
 }
 
 func TestFmtDur_HoursRenderAsHours(t *testing.T) {
@@ -433,12 +414,8 @@ func TestJSONFormatter_EmptyDiagnosticsIsArray(t *testing.T) {
 func TestMarkdownFormatter_EscapesPipesInNames(t *testing.T) {
 	result := &analyze.AnalysisResult{
 		Findings: []analyze.Finding{{
-			Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning,
-			Detail: analyze.OutlierGroupDetail{
-				WorkflowName: "build|test", JobName: "job|name", Count: 2,
-				WorstDuration: dur(10 * time.Minute), WorstPercentile: 97,
-				WorstCommitSHA: "aabbccdd", MaxSeverity: analyze.SeverityWarning,
-			},
+			Type: analyze.TypeFailure, Severity: analyze.SeverityWarning,
+			Detail: analyze.FailureDetail{Workflow: "build|test", FailureRate: 0.2, FailureCount: 2, TotalRuns: 10},
 		}},
 	}
 	var buf bytes.Buffer
@@ -446,24 +423,6 @@ func TestMarkdownFormatter_EscapesPipesInNames(t *testing.T) {
 	assert.Contains(t, buf.String(), `build\|test`,
 		"an unescaped pipe in a name breaks the markdown table")
 	assert.NotContains(t, buf.String(), "| build|test |")
-}
-
-func TestMarkdownFormatter_PercentileDisplayFloors(t *testing.T) {
-	result := &analyze.AnalysisResult{
-		Findings: []analyze.Finding{{
-			Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning,
-			Detail: analyze.OutlierGroupDetail{
-				WorkflowName: "CI", JobName: "build", Count: 1,
-				WorstDuration: dur(10 * time.Minute), WorstPercentile: 99.8,
-				WorstCommitSHA: "aabbccdd", MaxSeverity: analyze.SeverityWarning,
-			},
-		}},
-	}
-	var buf bytes.Buffer
-	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
-	assert.Contains(t, buf.String(), "p99")
-	assert.NotContains(t, buf.String(), "p100",
-		`"slower than 100% of runs" includes the run itself`)
 }
 
 func TestProgress_QuietDiscardsEverything(t *testing.T) {
@@ -545,10 +504,11 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "Priority Findings")
 	assert.Contains(t, out, "[FAILING]")
-	assert.Contains(t, out, "[COST]")
-	assert.Contains(t, out, "Workflow Summaries")
+	assert.NotContains(t, out, "[COST]")
+	assert.Contains(t, out, "Where the time goes")
 	assert.Contains(t, out, "Raw Data")
 	assert.NotContains(t, out, "Suggested Investigations")
+	assert.NotContains(t, out, "Runner Sizing")
 	assert.Contains(t, out, "- deploy-stage: 12m (60%, 1 jobs) [critical] [seq] (~8m/run if parallel)")
 }
 
@@ -566,10 +526,8 @@ func TestGroupByType(t *testing.T) {
 
 	g := groupByType(findings)
 	assert.Len(t, g.Summaries, 2)
-	assert.Len(t, g.Outliers, 1)
 	assert.Len(t, g.Changepoints, 1)
 	assert.Len(t, g.Failures, 1)
-	assert.Len(t, g.Costs, 2)
 	assert.Len(t, g.Steps, 1)
 }
 
@@ -612,7 +570,7 @@ func TestTableFormatter_StepTable(t *testing.T) {
 	assert.Contains(t, out, "Checkout")
 	assert.Contains(t, out, "Build")
 	assert.Contains(t, out, "60% of job")
-	assert.Contains(t, out, "[2.5x]") // volatile step marker
+	assert.NotContains(t, out, "[2.5x]")
 }
 
 func TestTableFormatter_OscillatingJobs(t *testing.T) {
@@ -639,10 +597,9 @@ func TestTableFormatter_OscillatingJobs(t *testing.T) {
 	require.NoError(t, err)
 
 	out := buf.String()
-	assert.Contains(t, out, "Oscillating Jobs")
-	assert.Contains(t, out, "test")
-	assert.Contains(t, out, "3 shifts")
-	assert.Contains(t, out, "trending up")
+	assert.Contains(t, out, "(3 change points on 1 oscillating job left out: too volatile for change detection)")
+	assert.NotContains(t, out, "Oscillating Jobs")
+	assert.NotContains(t, out, "trending up")
 }
 
 func TestTableFormatter_OscillatingJobsWithTheSameNameStayPerWorkflow(t *testing.T) {
@@ -670,9 +627,7 @@ func TestTableFormatter_OscillatingJobsWithTheSameNameStayPerWorkflow(t *testing
 	require.NoError(t, TableFormatter{pal: &pal}.Format(&buf, &result))
 
 	out := buf.String()
-	assert.Contains(t, out, "Oscillating Jobs (2 jobs")
-	assert.Contains(t, out, "CI / build  3 shifts, was 5m now 8m (trending up)")
-	assert.Contains(t, out, "Release / build  3 shifts, was 20m now 12m (trending down)")
+	assert.Contains(t, out, "(6 change points on 2 oscillating jobs left out")
 }
 
 func TestTableFormatter_ChangePointPersistence(t *testing.T) {
@@ -712,14 +667,6 @@ func TestTableFormatter_ChangePointPersistence(t *testing.T) {
 	assert.Contains(t, out, "transient")            // transient label
 	assert.Contains(t, out, "? 3 runs")             // inconclusive
 	assert.Contains(t, out, "Change Points (minor") // verbose shows minor
-}
-
-func TestFmtVolatility(t *testing.T) {
-	p := plainPalette()
-	assert.Empty(t, p.fmtVolatility("stable"))
-	assert.Contains(t, p.fmtVolatility("variable"), "variable")
-	assert.Contains(t, p.fmtVolatility("spiky"), "spiky")
-	assert.Contains(t, p.fmtVolatility("volatile"), "volatile")
 }
 
 func TestFmtDur(t *testing.T) {
@@ -782,6 +729,13 @@ func queueTestResult(median, p95 time.Duration) *analyze.AnalysisResult {
 				Queue:    analyze.QueueStats{Median: dur(median), P95: dur(p95)},
 			},
 		}},
+		Overview: &analyze.Overview{
+			Weeks: 1, RunnerHoursPerWeek: 8,
+			Rows: []analyze.OverviewRow{{
+				Workflow: "Deploy", RunsPerWeek: 50, Typical: dur(10 * time.Minute), Slow: dur(12 * time.Minute), RunnerHoursPerWeek: 8, PctOfJobTime: 100,
+				Queue: &analyze.QueueStats{Median: dur(median), P95: dur(p95)},
+			}},
+		},
 		Meta: analyze.ResultMeta{TotalRuns: 50, TimeRange: [2]time.Time{time.Now(), time.Now()}},
 	}
 }
@@ -801,21 +755,6 @@ func TestFormatters_QueueTimeShowsTheTailAndIgnoresRunnerPickup(t *testing.T) {
 	assert.Contains(t, render(TableFormatter{pal: &pal}, 7*time.Second, 27*time.Minute+34*time.Second), "[queue 7s, p95 27m34s]")
 	assert.Contains(t, render(LLMFormatter{}, 7*time.Second, 27*time.Minute+34*time.Second), "| 7s (p95 27m34s) |")
 	assert.Contains(t, render(LLMFormatter{}, 6*time.Second, 38*time.Second), "| 6s |")
-}
-
-func TestLLMFormatter_UndersizedRunnerIsTaggedAsAQuestion(t *testing.T) {
-	result := &analyze.AnalysisResult{Findings: []analyze.Finding{{
-		Type: analyze.TypeRunner, Severity: analyze.SeverityInfo, Title: "Runner sizing: Deploy / deploy",
-		Detail: analyze.RunnerDetail{
-			WorkflowName: "Deploy", JobName: "deploy", RunnerLabel: "ubuntu-latest", Cores: 2,
-			Issue: analyze.IssueUndersized, Suggestion: "job takes 22m on 2 cores",
-		},
-	}}}
-
-	var buf bytes.Buffer
-	require.NoError(t, LLMFormatter{}.Format(&buf, result))
-
-	assert.Contains(t, buf.String(), "- [undersized?] Deploy / deploy")
 }
 
 func failureResult(kind string, passedOnRetry int) *analyze.AnalysisResult {
@@ -1004,7 +943,7 @@ func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *
 	assert.Contains(t, out, "1 minor or reverted change point hidden")
 }
 
-func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *testing.T) {
+func TestLLMFormatter_CountsOscillatingJobsInOneLine(t *testing.T) {
 	shift := func(before, after time.Duration) analyze.Finding {
 		return analyze.Finding{
 			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
@@ -1026,51 +965,16 @@ func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *t
 	var buf bytes.Buffer
 	require.NoError(t, LLMFormatter{}.Format(&buf, result))
 
-	assert.Contains(t, buf.String(), "## Oscillating Jobs")
-	assert.Contains(t, buf.String(), "- CI / bouncy: 3 shifts, was 1m33s, now 2m13s (trending up)")
+	assert.Contains(t, buf.String(), "\n3 change points on 1 oscillating job left out: too volatile for change detection.\n")
+	assert.NotContains(t, buf.String(), "## Oscillating Jobs")
+	assert.NotContains(t, buf.String(), "trending up")
 }
 
 func TestLLMFormatter_NoOscillatingSectionWithoutOscillatingJobs(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
 
-	assert.NotContains(t, buf.String(), "Oscillating Jobs")
-}
-
-func TestOscillatingJobs_StartAndEndFollowTheSeriesNotTheListingOrder(t *testing.T) {
-	shift := func(idx int, before, after time.Duration) analyze.Finding {
-		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
-			WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
-			ChangeIdx: idx, BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(133 * time.Second),
-		}}
-	}
-
-	jobs := oscillatingJobs([]analyze.Finding{
-		shift(25, 150*time.Second, 100*time.Second),
-		shift(10, 93*time.Second, 150*time.Second),
-	})
-
-	require.Len(t, jobs, 1)
-	assert.Equal(t, dur(93*time.Second), jobs[0].was)
-	assert.Equal(t, dur(133*time.Second), jobs[0].now, "the level at the end of the window, which a later minor change point can set")
-}
-
-func TestOscillatingJobs_SeriesWhoseLabelsCollideStaySeparate(t *testing.T) {
-	shift := func(workflow, job string, now time.Duration) analyze.Finding {
-		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
-			WorkflowName: workflow, JobName: job, Category: analyze.CategoryOscillating,
-			BeforeMean: dur(time.Minute), AfterMean: dur(now), CurrentLevel: dur(now),
-		}}
-	}
-
-	jobs := oscillatingJobs([]analyze.Finding{
-		shift("CI / build", "test", 2*time.Minute),
-		shift("CI", "build / test", 5*time.Minute),
-	})
-
-	require.Len(t, jobs, 2)
-	assert.Equal(t, dur(2*time.Minute), jobs[0].now)
-	assert.Equal(t, dur(5*time.Minute), jobs[1].now)
+	assert.NotContains(t, buf.String(), "oscillating job")
 }
 
 func TestMarkdown_CountsOscillatingJobsWhoseLabelsCollideSeparately(t *testing.T) {
@@ -1145,5 +1049,77 @@ func TestFormatters_NoStepRegressionSectionWithoutAny(t *testing.T) {
 		var buf bytes.Buffer
 		require.NoError(t, f.Format(&buf, testResult()), name)
 		assert.NotContains(t, buf.String(), "Step Regressions", name)
+	}
+}
+
+func TestOscillatingNote_OneChangePointIsSingular(t *testing.T) {
+	one := []analyze.Finding{{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
+		WorkflowName: "CI", JobName: "build", Category: analyze.CategoryOscillating,
+	}}}
+
+	assert.Equal(t, "1 change point on 1 oscillating job left out: too volatile for change detection", oscillatingNote(one))
+}
+
+func TestHumanFormats_PrintNoReportVocabulary(t *testing.T) {
+	result := richTestResult()
+	for i := range result.Findings {
+		if d, ok := result.Findings[i].Detail.(analyze.SummaryDetail); ok {
+			d.Stats.VolatilityLabel = analyze.VolatilityVolatile
+			result.Findings[i].Detail = d
+		}
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{
+		"table": TableFormatter{pal: &pal, Verbose: true}, "markdown": MarkdownFormatter{Verbose: true}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		for _, gone := range []string{"Glossary", "Volatility", "volatile", "Unpredictable", "P-VALUE", "p=0.", "0.0004", "3.8x"} {
+			assert.NotContains(t, buf.String(), gone, name)
+		}
+	}
+}
+
+func TestMarkdown_ListsStepTimingForTheFirstFiveJobs(t *testing.T) {
+	result := &analyze.AnalysisResult{}
+	for _, job := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		result.Findings = append(result.Findings, analyze.Finding{
+			Type: analyze.TypeSteps,
+			Detail: analyze.StepTimingDetail{
+				WorkflowName: "CI", JobName: job, TotalRuns: 50,
+				Steps: []analyze.StepSummary{{Name: "build", Median: dur(time.Minute), P95: dur(2 * time.Minute), PctOfJob: 80}},
+			},
+		})
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
+	assert.Equal(t, 5, strings.Count(buf.String(), "### CI / "))
+	assert.Contains(t, buf.String(), "### CI / e\n")
+	assert.NotContains(t, buf.String(), "### CI / f\n")
+	assert.Contains(t, buf.String(), "_2 more jobs hidden — use -v to include them._")
+
+	buf.Reset()
+	require.NoError(t, MarkdownFormatter{Verbose: true}.Format(&buf, result))
+	assert.Equal(t, 7, strings.Count(buf.String(), "### CI / "))
+	assert.NotContains(t, buf.String(), "more jobs hidden")
+}
+
+func TestHiddenStepJobs_OneJobIsSingular(t *testing.T) {
+	result := &analyze.AnalysisResult{}
+	for _, job := range []string{"a", "b", "c", "d", "e", "f"} {
+		result.Findings = append(result.Findings, analyze.Finding{
+			Type: analyze.TypeSteps,
+			Detail: analyze.StepTimingDetail{
+				WorkflowName: "CI", JobName: job, TotalRuns: 50,
+				Steps: []analyze.StepSummary{{Name: "build", Median: dur(time.Minute), P95: dur(2 * time.Minute), PctOfJob: 80}},
+			},
+		})
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{"markdown": MarkdownFormatter{}, "table": TableFormatter{pal: &pal}} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		assert.Contains(t, buf.String(), "1 more job hidden", name)
 	}
 }

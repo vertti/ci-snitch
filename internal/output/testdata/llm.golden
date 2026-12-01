@@ -3,15 +3,18 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 
 ## Priority Findings
 
-- **[STEP REGRESSION]** CI / build › Upload logs: +654% (13s -> 1m38s) at commit `ccddeeff` on 2026-03-20 -- persistent over 22 runs (p=0.0004)
+- **[STEP REGRESSION]** CI / build › Upload logs: +654% (13s -> 1m38s) at commit `ccddeeff` on 2026-03-20 -- persistent over 22 runs
 - **[FAILING]** CI: 15% failure rate (15/100 runs), 3 retried (0 then passed, +4 extra attempts)
-- **[COST]** CI: 50 billable mins/day (500 total)
 
-## Workflow Summaries
+## Where the time goes
 
-| Workflow | Runs | Median | P95 | Queue | Total | Volatility |
-|----------|------|--------|-----|-------|-------|------------|
-| CI | 50 | 5m | 7m | - | 4h10m |  |
+0.9 runner hours per week. 0.1 runner hours per week (9%) ran in failed runs.
+
+| Workflow | Runs/week | Typical | Slow | Queue | Runner h/week | Share |
+|----------|-----------|---------|------|-------|---------------|-------|
+| CI / build | 11.3 | 3m | 4m | - | 0.6 | 62% |
+| CI / test | 11.3 | 2m | 3m | - | 0.3 | 38% |
+
 
 ## Pipeline Structure
 
@@ -19,10 +22,6 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 - build-stage: 8m (40%, 1 jobs)
 - deploy-stage: 12m (60%, 1 jobs) [critical] [seq] (~8m/run if parallel)
 
-
-## Runner Sizing
-
-- [oversized] CI / quick (ubuntu-latest-16-cores, 16 cores): job takes 45s on 16 cores — consider downsizing to save ~8x cost
 
 ## Step Totals
 
@@ -36,16 +35,9 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
 ## Step-Level Timing
 
 **CI / build** (50 runs):
-- docker build: median 2m, p95 4m (66% of job) [3.8x volatile]
+- docker build: median 2m, p95 4m (66% of job)
 - checkout: median 10s, p95 15s (5% of job)
 
-
-## Glossary
-
-- volatility: p95/median duration ratio per series — stable <1.3, variable 1.3-2x, spiky 2-3x, volatile >=3x
-- persistence: persistent = the shift held for the rest of the window; transient = it reverted; inconclusive = too few runs after the change to judge
-- q_value: false-discovery-rate adjusted p-value across all change points in this report; treat q > 0.05 as noise
-- billable minutes: per-job wall clock rounded up to whole minutes times the runner multiplier; self-hosted runners bill 0
 
 ## Raw Data (10 findings)
 

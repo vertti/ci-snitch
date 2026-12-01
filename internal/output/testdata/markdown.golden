@@ -2,8 +2,16 @@
 
 **50 runs** analyzed (2026-03-01 to 2026-04-01)
 
+## Where the time goes
+
+0.9 runner hours per week. 0.1 runner hours per week (9%) ran in failed runs.
+
+| Workflow | Runs/week | Typical | Slow | Runner h/week | Share |
+|----------|-----------|---------|------|---------------|-------|
+| CI / build | 11.3 | 3m | 4m | 0.6 | 62% |
+| CI / test | 11.3 | 2m | 3m | 0.3 | 38% |
+
 ### CI
-50 runs, median 5m, p95 7m, total CI time 4h10m
 
 | Job | Runs | Median | P95 | Min | Max |
 |-----|------|--------|-----|-----|-----|
@@ -11,34 +19,21 @@
 | test | 50 | 2m | 3m | 1m | 4m |
 
 ## Performance Changes (1)
-- **▲ +25%** in `build` at `aabbccdd` — 5m -> 6m15s (p=0.0300, , 0 runs after)
+- **▲ +25%** in `build` at `aabbccdd` — 5m -> 6m15s (, 0 runs after)
 
 ## Step Regressions (1)
-- **▲ +654%** in `CI / build › Upload logs` at `ccddeeff` — 13s -> 1m38s (p=0.0004, persistent, 22 runs after)
-
-## Outliers (2 groups)
-| Severity | Subject | Count | Worst Duration | Percentile | Commit |
-|----------|---------|-------|----------------|------------|--------|
-| critical | CI / build | 5 | 15m | p99 | `aabbccdd` |
+- **▲ +654%** in `CI / build › Upload logs` at `ccddeeff` — 13s -> 1m38s (persistent, 22 runs after)
 
 ## Failure Rates (1)
 | Workflow | Rate | Failures | Kind | Trend |
 |----------|------|----------|------|-------|
 | CI | 15% | 15/100 |  |  |
 
-## Cost (1 workflows)
-| Workflow | Billable mins | Mins/day | Runs |
-|----------|---------------|----------|------|
-| CI | 500 | 50 | 50 |
-
 ## Pipeline Structure
 **CI** — 60% parallel, wall-clock 20m, total job time 35m
 
 - build-stage: 8m (40%)
 - deploy-stage: 12m (60%) ← critical path
-
-## Runner Sizing
-- **CI / quick** (16 cores): job takes 45s on 16 cores — consider downsizing to save ~8x cost
 
 ## Step Totals
 
@@ -51,8 +46,8 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
 
 ## Step-Level Timing
 ### CI / build
-| Step | Median | % of job | Volatility |
-|------|--------|----------|------------|
-| docker build | 2m | 66% | 3.8x |
-| checkout | 10s | 5% | 1.1x |
+| Step | Median | P95 | % of job |
+|------|--------|-----|----------|
+| docker build | 2m | 4m | 66% |
+| checkout | 10s | 15s | 5% |
 

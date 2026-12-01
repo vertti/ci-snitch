@@ -16,11 +16,12 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Oscillation detection** — volatile jobs that bounce up/down are separated from real regressions
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
+- **Overview** — where the job time goes: runner hours per week for the ten largest rows (workflows, or the job groups of a workflow that holds over half of the job time), and how much ran in cancelled and failed runs (`overview` in JSON)
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
 - **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
-- **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring
-- **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile
-- **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary
+- **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring (in JSON output)
+- **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile (in JSON output)
+- **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary (in JSON output)
 - **Matrix job grouping** — collapses matrix variants into aggregate stats
 - **LLM-ready output** — `--format llm` produces a briefing with context, prioritized findings, and structured JSON that Claude Code or similar tools can act on immediately
 - **Multiple formats** — table (ANSI), JSON, markdown, and LLM
@@ -56,7 +57,7 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 ## What it finds
 
-**Where your CI time goes** — ranked breakdown of every workflow and job by total compute time, with median, p95, and volatility scoring. Billable minutes by runner type with daily rate and "bang for buck" priority scoring.
+**Where your CI time goes** — the ten largest rows by runner hours per week, each with its runs per week, typical (median) and slow (p95) wall-clock and its share of all job time. A row is a workflow, or a job group of a workflow that holds over half of the job time. Below it, the jobs of each workflow with median and p95; the table lists them for workflows with two or more jobs and more than two runs. The volatility score (p95/median) and billable minutes by runner type, with daily rate and "bang for buck" priority scoring, are in JSON.
 
 **Pipeline critical path** — maps sequential and parallel stages within each workflow. Identifies what determines wall-clock time vs. what runs in parallel ("Deploy to Test: 43% of wall-clock, waits for tests").
 
@@ -64,9 +65,9 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 **Failure hotspots** — failure rates with conclusion breakdowns (failure vs. cancelled vs. timed out), rerun tax, and failing step attribution. "tests: 23% failure rate — fails at: Lint and Format Check" gives an immediate triage target.
 
-**Step-level bottlenecks** — within each job, identifies which steps consume the most time and flags high-variance steps. "Docker build: 36% of job, 3.8x volatility" points at caching issues.
+**Step-level bottlenecks** — within each job, identifies which steps consume the most time, with median and p95 for each. "Docker build: median 2m, p95 7m, 36% of job" points at caching issues.
 
-**Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary.
+**Outliers** — flags runs and jobs that took way longer than normal, grouped by job with worst-case summary. Reported in JSON (`outlier` findings), not in the table or markdown.
 
 ## Output formats
 
