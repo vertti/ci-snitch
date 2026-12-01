@@ -292,8 +292,8 @@ func foldRegressionChain(result []Finding, chain []int) {
 		d.PostChangeCV = last.PostChangeCV
 		d.Slowdowns = len(chain)
 		result[idx].Detail = d
-		result[idx].Description = fmt.Sprintf("%.0f%% change over %d slowdowns, the largest at %s (commit %s), before: %s, after: %s (p=%.4f)",
-			d.PctChange, d.Slowdowns, d.Date.Format("2006-01-02"), d.CommitSHA[:min(8, len(d.CommitSHA))],
+		result[idx].Description = fmt.Sprintf("%.0f%% change over %d slowdowns, the largest at %s, before: %s, after: %s (p=%.4f)",
+			d.PctChange, d.Slowdowns, datedCommit(d.Date, d.CommitSHA, d.CommitBranch),
 			time.Duration(d.BeforeMean).Round(time.Second), time.Duration(d.AfterMean).Round(time.Second), d.PValue)
 	}
 }

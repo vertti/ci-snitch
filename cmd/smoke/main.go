@@ -60,6 +60,10 @@ func run() error {
 	}
 	fmt.Printf("Found %d workflows\n", len(workflows))
 
+	if err := checkDefaultBranch(ctx, c); err != nil {
+		return err
+	}
+
 	tgt, err := pickTarget(workflows, func(wf model.Workflow, since time.Time) ([]model.WorkflowRun, error) {
 		runs, warnings, err := c.FetchRuns(ctx, wf.ID, since, "")
 		for _, w := range warnings {
@@ -73,17 +77,9 @@ func run() error {
 	wf, runs, since := tgt.wf, tgt.runs, tgt.since
 	fmt.Printf("Workflow %q: %d runs since %s\n", wf.Name, len(runs), since.Format("2006-01-02"))
 
-	earlier, err := c.FetchRunsBefore(ctx, wf.ID, since, 5, "")
-	if err != nil {
-		return fmt.Errorf("fetch runs before the window: %w", err)
+	if err := checkRunsBefore(ctx, c, wf.ID, since); err != nil {
+		return err
 	}
-	day := since.UTC().Truncate(24 * time.Hour)
-	for i := range earlier {
-		if !earlier[i].CreatedAt.Before(day) {
-			return fmt.Errorf("run %d was created %s, not before %s", earlier[i].ID, earlier[i].CreatedAt, day)
-		}
-	}
-	fmt.Printf("Runs before the window: %d, all created before %s\n", len(earlier), day.Format("2006-01-02"))
 
 	// The production hot path is GraphQL batching (REST is the fallback);
 	// smoke must exercise what the CLI actually runs.
@@ -146,6 +142,33 @@ func run() error {
 
 	return checkServiceRun(ctx, &app.Service{Client: c, Store: s, Prog: output.NewProgressQuiet()},
 		&app.Options{Repo: repo, Since: since, Workflow: wf.Name})
+}
+
+func checkDefaultBranch(ctx context.Context, c *github.Client) error {
+	branch, err := c.DefaultBranch(ctx)
+	if err != nil {
+		return fmt.Errorf("default branch: %w", err)
+	}
+	if branch == "" {
+		return errors.New("the repository names no default branch")
+	}
+	fmt.Printf("Default branch: %s\n", branch)
+	return nil
+}
+
+func checkRunsBefore(ctx context.Context, c *github.Client, workflowID int64, since time.Time) error {
+	earlier, err := c.FetchRunsBefore(ctx, workflowID, since, 5, "")
+	if err != nil {
+		return fmt.Errorf("fetch runs before the window: %w", err)
+	}
+	day := since.UTC().Truncate(24 * time.Hour)
+	for i := range earlier {
+		if !earlier[i].CreatedAt.Before(day) {
+			return fmt.Errorf("run %d was created %s, not before %s", earlier[i].ID, earlier[i].CreatedAt, day)
+		}
+	}
+	fmt.Printf("Runs before the window: %d, all created before %s\n", len(earlier), day.Format("2006-01-02"))
+	return nil
 }
 
 type target struct {

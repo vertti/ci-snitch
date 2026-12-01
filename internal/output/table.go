@@ -81,7 +81,7 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		result.Meta.TimeRange[1].Format("2006-01-02"))
 
 	// Legend
-	p.writeLegend(w)
+	p.writeLegend(w, commitBranch(result.Findings))
 	return out.Err()
 }
 
@@ -498,8 +498,12 @@ func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
 	}
 }
 
-func (p *palette) writeLegend(w io.Writer) {
+func (p *palette) writeLegend(w io.Writer, commitBranch string) {
 	_, _ = fmt.Fprintf(w, "\n%s", p.dim)
-	_, _ = fmt.Fprint(w, "Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs\n")
+	_, _ = fmt.Fprint(w, "Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs")
+	if commitBranch != "" {
+		_, _ = fmt.Fprintf(w, " | Commit: the first on %s since the date", commitBranch)
+	}
+	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintf(w, "%s", p.reset)
 }

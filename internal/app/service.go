@@ -26,6 +26,7 @@ type WorkflowFetcher interface {
 	ListWorkflows(ctx context.Context) ([]model.Workflow, error)
 	FetchRuns(ctx context.Context, workflowID int64, since time.Time, branch string) ([]model.WorkflowRun, []diag.Diagnostic, error)
 	FetchRunsBefore(ctx context.Context, workflowID int64, before time.Time, n int, branch string) ([]model.WorkflowRun, error)
+	DefaultBranch(ctx context.Context) (string, error)
 	FetchRunDetailsGraphQL(ctx context.Context, runs []model.WorkflowRun) ([]model.RunDetail, []diag.Diagnostic)
 	RateLimit(ctx context.Context) (github.RateLimitStatus, error)
 	GetCommitInfo(ctx context.Context, sha string) (github.CommitInfo, error)
@@ -176,6 +177,12 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// Run analysis
 	analyzeStart := time.Now()
 	engine := analyze.NewEngine(analyze.DefaultAnalyzers()...)
+	defaultBranch, branchDiags, err := s.defaultBranch(ctx)
+	if err != nil {
+		return analyze.AnalysisResult{}, err
+	}
+	pipelineDiags = append(pipelineDiags, branchDiags...)
+	engine.DefaultBranch = defaultBranch
 	workflowNames := make(map[int64]string, len(workflows))
 	for _, wf := range workflows {
 		workflowNames[wf.ID] = wf.Name
@@ -209,6 +216,21 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	}
 
 	return result, nil
+}
+
+// defaultBranch reads the repository's default branch. A failed request is
+// a diagnostic, and a change point then names the commit of the run where it
+// starts; a cancelled scan is an error.
+func (s *Service) defaultBranch(ctx context.Context) (string, []diag.Diagnostic, error) {
+	branch, err := s.Client.DefaultBranch(ctx)
+	if ctx.Err() != nil {
+		return "", nil, ctx.Err()
+	}
+	if err != nil {
+		return "", []diag.Diagnostic{diag.Errorf(diag.KindNetwork, "global", err,
+			"could not read the default branch, so a change point names the commit of the run where it starts: %v", err)}, nil
+	}
+	return branch, nil, nil
 }
 
 // fetchLead adds the runs before the window to the list of each workflow that

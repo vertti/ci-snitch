@@ -535,3 +535,16 @@ func TestFetchRuns_ListsTodayWhenSinceIsLateInItsUTCDay(t *testing.T) {
 	last := createdParams[len(createdParams)-1]
 	assert.True(t, strings.HasSuffix(last, ".."+today.Format("2006-01-02")), "the last request is created=%s, want it to end today", last)
 }
+
+func TestDefaultBranch_ReadsItFromTheRepository(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"default_branch": "trunk"}`))
+	})
+
+	branch, err := testClient(t, mux).DefaultBranch(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, "trunk", branch)
+}

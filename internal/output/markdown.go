@@ -117,8 +117,12 @@ func mdWriteChangePointLine(w io.Writer, d *analyze.ChangePointDetail) {
 	if d.Slowdowns > 1 {
 		span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
 	}
-	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` at `%s` — %s -> %s (%s, %d runs after%s)\n",
-		icon, d.PctChange, changePointLabel(d), truncSHA(d.CommitSHA),
+	at := fmt.Sprintf("at %#q", truncSHA(d.CommitSHA))
+	if note := sinceNote(d); note != "" {
+		at = note
+	}
+	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` %s — %s -> %s (%s, %d runs after%s)\n",
+		icon, d.PctChange, changePointLabel(d), at,
 		fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 		d.Persistence, d.PostChangeRuns, span)
 }

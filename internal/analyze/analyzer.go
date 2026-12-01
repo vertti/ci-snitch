@@ -26,6 +26,7 @@ type AnalysisContext struct {
 	RerunStats    map[int64]preprocess.RerunStats // per-workflow retry stats (computed before dedup)
 	WorkflowNames map[int64]string                // WorkflowID → canonical name from ListWorkflows
 	Lead          Lead                            // runs before the window, for change-point detection only
+	DefaultBranch string                          // empty when not known
 
 	jobSeriesOnce sync.Once
 	jobSeries     map[JobKey]*JobSeries

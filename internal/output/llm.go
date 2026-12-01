@@ -88,14 +88,16 @@ func llmWritePriorityRegressions(w io.Writer, tag string, changepoints []analyze
 			continue
 		}
 		wrote = true
-		where := "at commit"
-		if d.Slowdowns > 1 {
-			where = fmt.Sprintf("over %d slowdowns, the largest at commit", d.Slowdowns)
+		at := fmt.Sprintf("at commit %#q on %s", truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"))
+		if note := sinceNote(&d); note != "" {
+			at = note
 		}
-		_, _ = fmt.Fprintf(w, "- **[%s]** %s: %+.0f%% (%s -> %s) %s `%s` on %s",
+		if d.Slowdowns > 1 {
+			at = fmt.Sprintf("over %d slowdowns, the largest %s", d.Slowdowns, at)
+		}
+		_, _ = fmt.Fprintf(w, "- **[%s]** %s: %+.0f%% (%s -> %s) %s",
 			tag, changePointLabel(&d), d.PctChange,
-			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
-			where, truncSHA(d.CommitSHA), d.Date.Format("2006-01-02"))
+			fmtDur(d.BeforeMean), fmtDur(d.AfterMean), at)
 		if d.Persistence == analyze.PersistencePersistent {
 			_, _ = fmt.Fprintf(w, " -- persistent over %d runs", d.PostChangeRuns)
 		}

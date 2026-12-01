@@ -1162,6 +1162,44 @@ func TestTableFormatter_ColoredChangePointHeaderLinesUpWithItsRows(t *testing.T)
 	assert.Equal(t, column(row, "✓"), column(header, "STATUS"))
 }
 
+// stepRegressionWith renders the rich result after edit changed its step regression.
+func stepRegressionWith(t *testing.T, edit func(*analyze.ChangePointDetail)) map[string]string {
+	t.Helper()
+	result := richTestResult()
+	for i := range result.Findings {
+		if d, ok := result.Findings[i].Detail.(analyze.ChangePointDetail); ok && result.Findings[i].Type == analyze.TypeStepChangepoint {
+			edit(&d)
+			result.Findings[i].Detail = d
+		}
+	}
+	pal := plainPalette()
+	out := make(map[string]string)
+	for name, formatter := range map[string]Formatter{
+		"table": TableFormatter{pal: &pal}, "markdown": MarkdownFormatter{}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		out[name] = buf.String()
+	}
+	return out
+}
+
+func TestFormats_ACommitTakenFromTheDefaultBranchIsNamedAsTheFirstOnIt(t *testing.T) {
+	out := stepRegressionWith(t, func(d *analyze.ChangePointDetail) { d.CommitBranch = "trunk" })
+
+	assert.Contains(t, out["markdown"], "since 2026-03-20, first on trunk at `ccddeeff`")
+	assert.Contains(t, out["llm"], "since 2026-03-20, first on trunk at `ccddeeff`")
+	assert.Contains(t, out["table"], "Commit: the first on trunk since the date")
+}
+
+func TestFormats_AChangePointWithoutACommitIsDatedOnly(t *testing.T) {
+	out := stepRegressionWith(t, func(d *analyze.ChangePointDetail) { d.CommitSHA = "" })
+
+	assert.Contains(t, out["markdown"], "`CI / build › Upload logs` since 2026-03-20 —")
+	assert.Contains(t, out["llm"], "(13s -> 1m38s) since 2026-03-20 --")
+	assert.NotContains(t, out["table"], "Commit: the first on")
+}
+
 func TestFormats_AFoldedStepRegressionSaysInHowManyOtherJobsTheStepGotSlower(t *testing.T) {
 	result := richTestResult()
 	for i := range result.Findings {

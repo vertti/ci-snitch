@@ -15,19 +15,24 @@ import (
 
 // ChangePointDetail contains information about a detected performance shift.
 type ChangePointDetail struct {
-	WorkflowName   string    `json:"workflow_name"`
-	JobName        string    `json:"job_name"`
-	StepName       string    `json:"step_name,omitempty"`
-	ChangeIdx      int       `json:"change_idx"`
-	BeforeMean     Duration  `json:"before_mean"`   // median of the segment before the change
-	AfterMean      Duration  `json:"after_mean"`    // median of the segment after it
-	PriorLevel     Duration  `json:"prior_level"`   // median of up to levelWindow runs before the change
-	CurrentLevel   Duration  `json:"current_level"` // median of the last currentWindow runs
-	PctChange      float64   `json:"pct_change"`
-	Direction      string    `json:"direction"`
-	PValue         float64   `json:"p_value"`
-	QValue         float64   `json:"q_value"` // BH-adjusted p across all CPs in the analysis
+	WorkflowName string   `json:"workflow_name"`
+	JobName      string   `json:"job_name"`
+	StepName     string   `json:"step_name,omitempty"`
+	ChangeIdx    int      `json:"change_idx"`
+	BeforeMean   Duration `json:"before_mean"`   // median of the segment before the change
+	AfterMean    Duration `json:"after_mean"`    // median of the segment after it
+	PriorLevel   Duration `json:"prior_level"`   // median of up to levelWindow runs before the change
+	CurrentLevel Duration `json:"current_level"` // median of the last currentWindow runs
+	PctChange    float64  `json:"pct_change"`
+	Direction    string   `json:"direction"`
+	PValue       float64  `json:"p_value"`
+	QValue       float64  `json:"q_value"` // BH-adjusted p across all CPs in the analysis
+	// CommitSHA is the head commit of the run where the shift starts. When the
+	// default branch is known it is that of the first run on the branch at or
+	// after the shift, CommitBranch names the branch, and both are empty when
+	// the job did not run on it again.
 	CommitSHA      string    `json:"commit_sha"`
+	CommitBranch   string    `json:"commit_branch,omitempty"`
 	Date           time.Time `json:"date"`
 	PostChangeRuns int       `json:"post_change_runs"`
 	PostChangeCV   float64   `json:"post_change_cv"`
@@ -55,6 +60,31 @@ type JobRef struct {
 
 // DetailType implements FindingDetail.
 func (ChangePointDetail) DetailType() string { return TypeChangepoint }
+
+// datedCommit is the date of a change point followed by the commit it names,
+// if any.
+func datedCommit(date time.Time, commit, branch string) string {
+	at := date.Format("2006-01-02")
+	switch {
+	case commit == "":
+		return at
+	case branch != "":
+		return fmt.Sprintf("%s (first on %s at %s)", at, branch, commit[:min(8, len(commit))])
+	}
+	return fmt.Sprintf("%s (commit %s)", at, commit[:min(8, len(commit))])
+}
+
+// firstCommitOn is the head commit of the first of the runs made on the
+// branch, or "" when none was. A pull request's run carries the name of the
+// branch it comes from, which in a fork is often the default branch's.
+func firstCommitOn(runs []*model.WorkflowRun, branch string) string {
+	for _, run := range runs {
+		if run.HeadBranch == branch && run.Event != "pull_request" && run.Event != "pull_request_target" {
+			return run.HeadSHA
+		}
+	}
+	return ""
+}
 
 // ChangePointAnalyzer detects the runs at which a job's or a step's duration shifted.
 type ChangePointAnalyzer struct {
@@ -107,7 +137,7 @@ func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]
 			runs[i] = &full.Details[ref.DetailIdx].Run
 		}
 		findings = append(findings, c.detect(TypeChangepoint, ac.WorkflowName(jk.WorkflowID),
-			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs, since: ac.Lead.Since})...)
+			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs, since: ac.Lead.Since, defaultBranch: ac.DefaultBranch})...)
 	}
 
 	return findings, nil
@@ -123,6 +153,8 @@ type changeSeries struct {
 	// since is where the window starts; a change point before it is found,
 	// so the levels of later ones are right, and not reported.
 	since time.Time
+	// defaultBranch, when known, is where a change point's commit is taken from.
+	defaultBranch string
 }
 
 func (s *changeSeries) title(direction string) string {
@@ -153,6 +185,13 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 		run := s.runs[cp.Index]
 		if run.CreatedAt.Before(s.since) {
 			continue
+		}
+		commit, commitBranch := run.HeadSHA, ""
+		if s.defaultBranch != "" {
+			commit = firstCommitOn(s.runs[cp.Index:], s.defaultBranch)
+			if commit != "" {
+				commitBranch = s.defaultBranch
+			}
 		}
 
 		// Both segments are bounded by the neighboring change points:
@@ -214,10 +253,9 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 			Type:     findingType,
 			Severity: severity,
 			Title:    s.title(direction),
-			Description: fmt.Sprintf("%.0f%% change at %s (commit %s), before: %s, after: %s (p=%.4f)",
+			Description: fmt.Sprintf("%.0f%% change at %s, before: %s, after: %s (p=%.4f)",
 				pctChange,
-				run.CreatedAt.Format("2006-01-02"),
-				run.HeadSHA[:min(8, len(run.HeadSHA))],
+				datedCommit(run.CreatedAt, commit, commitBranch),
 				(time.Duration(beforeMean * float64(time.Second))).Round(time.Second),
 				(time.Duration(afterMean * float64(time.Second))).Round(time.Second),
 				pValue),
@@ -233,7 +271,8 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 				PctChange:      pctChange,
 				Direction:      direction,
 				PValue:         pValue,
-				CommitSHA:      run.HeadSHA,
+				CommitSHA:      commit,
+				CommitBranch:   commitBranch,
 				Date:           run.CreatedAt,
 				PostChangeRuns: postChangeRuns,
 				PostChangeCV:   postChangeCV,
