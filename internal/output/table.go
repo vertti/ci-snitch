@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
 )
@@ -433,54 +434,76 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 	}
 }
 
+// styled is a table cell: its text and the color it is printed in.
+type styled struct{ text, color string }
+
+// writeChangePointRows lines the columns up by what is visible. A tab writer
+// counts color codes as width, and the header carries fewer of them than the
+// rows.
 func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.StripEscape)
-	_, _ = fmt.Fprintf(tw, "  %sDIR\tJOB\tCHANGE\tBEFORE\tAFTER\tDATE\tCOMMIT\tSTATUS%s\n",
-		p.dim, p.reset)
+	type row struct {
+		cells []styled
+		last  string
+	}
+	header := row{last: p.dim + "STATUS" + p.reset}
+	for _, name := range []string{"DIR", "JOB", "CHANGE", "BEFORE", "AFTER", "DATE", "COMMIT"} {
+		header.cells = append(header.cells, styled{name, p.dim})
+	}
+	rows := []row{header}
 	for _, f := range findings {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok {
 			continue
 		}
-
-		var icon, changeColor string
+		direction := styled{"▲", p.red}
 		if d.Direction == analyze.DirectionSpeedup {
-			icon = esc(p.green) + "▼" + esc(p.reset)
-			changeColor = p.green
-		} else {
-			icon = esc(p.red) + "▲" + esc(p.reset)
-			changeColor = p.red
+			direction = styled{"▼", p.green}
 		}
-
 		status := p.formatPersistence(&d)
 		if d.Slowdowns > 1 {
 			status += fmt.Sprintf(" (%d slowdowns)", d.Slowdowns)
 		}
-
-		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s%s%s\t%s\t%s\t%s\t%s%s%s\t%s\n",
-			icon, changePointLabel(&d),
-			esc(changeColor), fmt.Sprintf("%+.0f%%", d.PctChange), esc(p.reset),
-			fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
-			d.Date.Format("2006-01-02"),
-			esc(p.dim), truncSHA(d.CommitSHA), esc(p.reset),
-			status)
+		rows = append(rows, row{
+			cells: []styled{
+				direction,
+				{changePointLabel(&d), ""},
+				{fmt.Sprintf("%+.0f%%", d.PctChange), direction.color},
+				{fmtDur(d.BeforeMean), ""},
+				{fmtDur(d.AfterMean), ""},
+				{d.Date.Format("2006-01-02"), ""},
+				{truncSHA(d.CommitSHA), p.dim},
+			},
+			last: status,
+		})
 	}
-	_ = tw.Flush()
-}
 
-// esc wraps an ANSI code in tabwriter escape markers so it's not counted for column width.
-func esc(code string) string {
-	return "\xff" + code + "\xff"
+	widths := make([]int, len(header.cells))
+	for _, r := range rows {
+		for i, c := range r.cells {
+			widths[i] = max(widths[i], utf8.RuneCountInString(c.text))
+		}
+	}
+	for _, r := range rows {
+		_, _ = fmt.Fprint(w, "  ")
+		for i, c := range r.cells {
+			reset := ""
+			if c.color != "" {
+				reset = p.reset
+			}
+			_, _ = fmt.Fprintf(w, "%s%s%s%*s", c.color, c.text, reset, widths[i]-utf8.RuneCountInString(c.text)+2, "")
+		}
+		_, _ = fmt.Fprintln(w, r.last)
+	}
 }
 
 func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
 	switch d.Persistence {
 	case analyze.PersistencePersistent:
-		return fmt.Sprintf("%s✓ %d runs%s", esc(p.green), d.PostChangeRuns, esc(p.reset))
+		return fmt.Sprintf("%s✓ %d runs%s", p.green, d.PostChangeRuns, p.reset)
 	case analyze.PersistenceTransient:
-		return fmt.Sprintf("%stransient (%d runs)%s", esc(p.yellow), d.PostChangeRuns, esc(p.reset))
+		return fmt.Sprintf("%stransient (%d runs)%s", p.yellow, d.PostChangeRuns, p.reset)
 	case analyze.PersistenceInconclusive:
-		return fmt.Sprintf("%s? %d runs%s", esc(p.dim), d.PostChangeRuns, esc(p.reset))
+		return fmt.Sprintf("%s? %d runs%s", p.dim, d.PostChangeRuns, p.reset)
 	default:
 		return ""
 	}
