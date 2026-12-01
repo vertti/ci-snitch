@@ -15,11 +15,14 @@ var pushBase = time.Date(2026, 5, 4, 9, 0, 0, 0, time.UTC)
 // pushRun is a first-attempt pull-request run of commit sha on the branch
 // "feature", created and ended the given times after pushBase.
 func pushRun(workflowID int64, sha string, created, ended time.Duration) model.RunDetail {
-	return model.RunDetail{Run: model.WorkflowRun{
-		ID: int64(created/time.Second)*10 + workflowID, WorkflowID: workflowID, Event: "pull_request", HeadBranch: "feature", HeadSHA: sha,
-		Status: "completed", Conclusion: conclusionSuccess, RunAttempt: 1,
-		CreatedAt: pushBase.Add(created), StartedAt: pushBase.Add(created), UpdatedAt: pushBase.Add(ended),
-	}}
+	return model.RunDetail{
+		Run: model.WorkflowRun{
+			ID: int64(created/time.Second)*10 + workflowID, WorkflowID: workflowID, Event: "pull_request", HeadBranch: "feature", HeadSHA: sha,
+			Status: "completed", Conclusion: conclusionSuccess, RunAttempt: 1,
+			CreatedAt: pushBase.Add(created), StartedAt: pushBase.Add(created), UpdatedAt: pushBase.Add(ended),
+		},
+		Jobs: []model.Job{{Name: "build"}},
+	}
 }
 
 func pushWaitOf(runs ...model.RunDetail) *PushWait {
@@ -77,6 +80,19 @@ func TestPushWait_CountsOnlyPushesOffTheDefaultBranchThatRanToTheEnd(t *testing.
 	assert.Equal(t, 1, wait.Pushes)
 	assert.Equal(t, Duration(7*time.Minute), wait.P50)
 	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100}}, wait.Last)
+}
+
+func TestPushWait_ARunThatNeverGotAJobIsNotPartOfThePush(t *testing.T) {
+	neverApproved := pushRun(2, "a", time.Second, 3*time.Hour)
+	neverApproved.Run.Conclusion, neverApproved.Jobs = "failure", nil
+	alone := pushRun(1, "b", time.Hour, 4*time.Hour)
+	alone.Run.Conclusion, alone.Jobs = "action_required", nil
+
+	wait := pushWaitOf(pushRun(1, "a", 0, 5*time.Minute), neverApproved, alone)
+
+	require.NotNil(t, wait)
+	assert.Equal(t, 1, wait.Pushes)
+	assert.Equal(t, Duration(5*time.Minute), wait.P50)
 }
 
 func TestPushWait_IsLeftOutWithoutADefaultBranchOrAPush(t *testing.T) {

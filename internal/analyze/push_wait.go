@@ -34,7 +34,8 @@ type PushWaitLast struct {
 const burstWindow = 120 * time.Second
 
 // pushWait measures the pushes off the default branch that ran to the end. A
-// push with a cancelled run was superseded, so nobody waited for it.
+// push with a cancelled run was superseded, so nobody waited for it, and a
+// run without a job never ran: a fork's pull request that got no approval.
 // ponytail: a branch force-pushed back to a commit it held before counts as a
 // re-trigger of that commit, not as a push.
 func pushWait(ac *AnalysisContext) *PushWait {
@@ -46,7 +47,7 @@ func pushWait(ac *AnalysisContext) *PushWait {
 	runsOf := make(map[commit][]*model.WorkflowRun)
 	for i := range ac.AllDetails {
 		run := &ac.AllDetails[i].Run
-		if !startsAPush(run, ac.DefaultBranch) {
+		if len(ac.AllDetails[i].Jobs) == 0 || !startsAPush(run, ac.DefaultBranch) {
 			continue
 		}
 		key := commit{run.HeadSHA, run.HeadBranch}
