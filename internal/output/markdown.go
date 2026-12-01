@@ -33,7 +33,6 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 	mdWriteFailures(w, g.Failures)
 	mdWriteCost(w, g.Costs)
 	mdWritePipelines(w, g.Pipelines)
-	mdWriteRunners(w, g.Runners)
 	if len(result.StepTotals) > 0 {
 		writeStepTotalsMD(w, result.StepTotals)
 		_, _ = fmt.Fprintln(w)
@@ -198,22 +197,6 @@ func mdWritePipelines(w io.Writer, findings []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-}
-
-func mdWriteRunners(w io.Writer, findings []analyze.Finding) {
-	if len(findings) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintln(w, "## Runner Sizing")
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.RunnerDetail)
-		if !ok {
-			continue
-		}
-		_, _ = fmt.Fprintf(w, "- **%s / %s** (%d cores): %s\n",
-			escMD(d.WorkflowName), escMD(d.JobName), d.Cores, d.Suggestion)
-	}
-	_, _ = fmt.Fprintln(w)
 }
 
 func mdWriteSteps(w io.Writer, findings []analyze.Finding) {

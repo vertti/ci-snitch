@@ -20,10 +20,6 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 - deploy-stage: 12m (60%, 1 jobs) [critical] [seq] (~8m/run if parallel)
 
 
-## Runner Sizing
-
-- [oversized] CI / quick (ubuntu-latest-16-cores, 16 cores): job takes 45s on 16 cores — consider downsizing to save ~8x cost
-
 ## Step Totals
 
 Time per step name, summed over every workflow, job and conclusion. Share is of all job time.

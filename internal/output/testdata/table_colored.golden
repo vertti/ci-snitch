@@ -20,9 +20,6 @@
   [2m  |-[0m build-stage  8m  40%
   [2m  `-[0m deploy-stage  12m  60% [33m<< waits[0m [2m(~8m/run if parallel)[0m [31m<< critical path[0m
 
-[2m── Runner Sizing ──[0m
-  [33m▼[0m CI / quick  [1m16 cores[0m  median 45s  job takes 45s on 16 cores — consider downsizing to save ~8x cost
-
 [2m── CI Cost (1 workflows) ──[0m
   [1mCI[0m       [36m500 mins[0m  [2m(50/day)[0m  [2m50 runs[0m
   [2m  build[0m  [2m300 mins[0m

@@ -56,10 +56,6 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writePipelineTable(w, g.Pipelines)
 	}
 
-	if len(g.Runners) > 0 {
-		p.writeRunnerTable(w, g.Runners)
-	}
-
 	if len(g.Costs) > 0 {
 		p.writeCostTable(w, g.Costs)
 	}
@@ -381,29 +377,6 @@ func (p *palette) writePipelineTable(w io.Writer, findings []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-}
-
-func (p *palette) writeRunnerTable(w io.Writer, findings []analyze.Finding) {
-	_, _ = fmt.Fprintf(w, "%s── Runner Sizing ──%s\n", p.dim, p.reset)
-
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.RunnerDetail)
-		if !ok {
-			continue
-		}
-		icon := p.yellow + "▼" + p.reset // oversized: downsize
-		if d.Issue == analyze.IssueUndersized {
-			icon = p.cyan + "▲" + p.reset // undersized: upsize
-		}
-		_, _ = fmt.Fprintf(tw, "  %s %s / %s\t%s%d cores%s\tmedian %s\t%s\n",
-			icon, d.WorkflowName, d.JobName,
-			p.bold, d.Cores, p.reset,
-			fmtDur(d.MedianDur),
-			d.Suggestion)
-	}
-	_ = tw.Flush()
-	_, _ = fmt.Fprintln(w)
 }
 
 func (p *palette) writeCostTable(w io.Writer, findings []analyze.Finding) {

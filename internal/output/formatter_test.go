@@ -201,8 +201,7 @@ func TestMarkdownFormatter(t *testing.T) {
 	assert.Contains(t, out, "| 500 |")
 	assert.Contains(t, out, "## Pipeline Structure")
 	assert.Contains(t, out, "deploy-stage")
-	assert.Contains(t, out, "## Runner Sizing")
-	assert.Contains(t, out, "consider downsizing")
+	assert.NotContains(t, out, "Runner Sizing")
 	assert.Contains(t, out, "## Step-Level Timing")
 	assert.Contains(t, out, "docker build")
 }
@@ -346,9 +345,7 @@ func TestTableFormatter_AllSections(t *testing.T) {
 	assert.Contains(t, out, "deploy-stage")
 	assert.Contains(t, out, "critical path")
 	assert.Contains(t, out, "~8m/run if parallel", "sequential stages show the savings upper bound")
-	// Runner sizing table (was 0% covered; "oversized" renders as the ▼ icon)
-	assert.Contains(t, out, "16 cores")
-	assert.Contains(t, out, "consider downsizing")
+	assert.NotContains(t, out, "Runner Sizing")
 }
 
 func TestLLMFormatter_RawOutputWritesJSONFile(t *testing.T) {
@@ -522,6 +519,7 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 	assert.Contains(t, out, "Workflow Summaries")
 	assert.Contains(t, out, "Raw Data")
 	assert.NotContains(t, out, "Suggested Investigations")
+	assert.NotContains(t, out, "Runner Sizing")
 	assert.Contains(t, out, "- deploy-stage: 12m (60%, 1 jobs) [critical] [seq] (~8m/run if parallel)")
 }
 
@@ -774,21 +772,6 @@ func TestFormatters_QueueTimeShowsTheTailAndIgnoresRunnerPickup(t *testing.T) {
 	assert.Contains(t, render(TableFormatter{pal: &pal}, 7*time.Second, 27*time.Minute+34*time.Second), "[queue 7s, p95 27m34s]")
 	assert.Contains(t, render(LLMFormatter{}, 7*time.Second, 27*time.Minute+34*time.Second), "| 7s (p95 27m34s) |")
 	assert.Contains(t, render(LLMFormatter{}, 6*time.Second, 38*time.Second), "| 6s |")
-}
-
-func TestLLMFormatter_UndersizedRunnerIsTaggedAsAQuestion(t *testing.T) {
-	result := &analyze.AnalysisResult{Findings: []analyze.Finding{{
-		Type: analyze.TypeRunner, Severity: analyze.SeverityInfo, Title: "Runner sizing: Deploy / deploy",
-		Detail: analyze.RunnerDetail{
-			WorkflowName: "Deploy", JobName: "deploy", RunnerLabel: "ubuntu-latest", Cores: 2,
-			Issue: analyze.IssueUndersized, Suggestion: "job takes 22m on 2 cores",
-		},
-	}}}
-
-	var buf bytes.Buffer
-	require.NoError(t, LLMFormatter{}.Format(&buf, result))
-
-	assert.Contains(t, buf.String(), "- [undersized?] Deploy / deploy")
 }
 
 func failureResult(kind string, passedOnRetry int) *analyze.AnalysisResult {

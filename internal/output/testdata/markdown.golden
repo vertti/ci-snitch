@@ -32,9 +32,6 @@
 - build-stage: 8m (40%)
 - deploy-stage: 12m (60%) ← critical path
 
-## Runner Sizing
-- **CI / quick** (16 cores): job takes 45s on 16 cores — consider downsizing to save ~8x cost
-
 ## Step Totals
 
 Time per step name, summed over every workflow, job and conclusion. Share is of all job time.
