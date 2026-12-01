@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/model"
@@ -20,8 +21,8 @@ type ChangePointDetail struct {
 	ChangeIdx      int       `json:"change_idx"`
 	BeforeMean     Duration  `json:"before_mean"`   // median of the segment before the change
 	AfterMean      Duration  `json:"after_mean"`    // median of the segment after it
-	PriorLevel     Duration  `json:"prior_level"`   // median of every run before the change
-	CurrentLevel   Duration  `json:"current_level"` // median of the runs after the job's last change
+	PriorLevel     Duration  `json:"prior_level"`   // median of up to levelWindow runs before the change
+	CurrentLevel   Duration  `json:"current_level"` // median of the last currentWindow runs
 	PctChange      float64   `json:"pct_change"`
 	Direction      string    `json:"direction"`
 	PValue         float64   `json:"p_value"`
@@ -46,11 +47,9 @@ type ChangePointDetail struct {
 // DetailType implements FindingDetail.
 func (ChangePointDetail) DetailType() string { return TypeChangepoint }
 
-// ChangePointAnalyzer detects when CI performance shifted using CUSUM.
+// ChangePointAnalyzer detects the runs at which a job's or a step's duration shifted.
 type ChangePointAnalyzer struct {
-	// ThresholdMultiplier controls CUSUM sensitivity (default: 4.0)
-	ThresholdMultiplier float64
-	// MinSegment is the minimum runs between change points (default: 5)
+	// MinSegment is the fewest runs on either side of a change point (default: 5)
 	MinSegment int
 	// notableOnly drops shifts under the absolute floor before the
 	// significance test, which is the costly part and cannot rescue them.
@@ -70,6 +69,11 @@ const (
 	// changepoint to be considered notable. A 5s→6s job is 20% slower but
 	// not worth investigating.
 	minAbsDeltaSeconds = 10.0
+	// levelWindow is how many runs back a level is read from.
+	levelWindow = 30
+	// currentWindow is how many of the latest runs give the level a series
+	// ends at.
+	currentWindow = 10
 )
 
 // Analyze implements Analyzer.
@@ -113,10 +117,6 @@ func (s *changeSeries) title(direction string) string {
 }
 
 func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries) []Finding {
-	threshold := c.ThresholdMultiplier
-	if threshold == 0 {
-		threshold = 4.0
-	}
 	minSeg := c.MinSegment
 	if minSeg == 0 {
 		minSeg = 5
@@ -127,16 +127,11 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 
 	var findings []Finding
 
-	// Clamp isolated extreme values before changepoint detection.
-	// A single 38-min run in a 10-min job can fool CUSUM into reporting
-	// a persistent regression when the job actually got faster. A run of
-	// minSeg shifted values is a level CUSUM must see, so it stays.
-	clamped := stats.ClampOutliers(s.durations, 4.0, minSeg)
-	cps := stats.CUSUMDetect(clamped, threshold, minSeg)
-	var currentLevel float64
-	if len(cps) > 0 {
-		currentLevel = stats.Median(s.durations[cps[len(cps)-1].Index:])
-	}
+	cps := stats.DetectShifts(s.durations, minSeg)
+	// A shift that was undone goes unseen until enough runs follow, so the
+	// level the series ends at is read from its latest runs, not from the
+	// last change point on.
+	currentLevel := stats.Median(s.durations[max(0, len(s.durations)-currentWindow):])
 	for cpIdx, cp := range cps {
 		// The run where the change surfaced, for commit/date context
 		run := s.runs[cp.Index]
@@ -145,10 +140,11 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 		// comparing the full prefix/suffix would mix levels from other
 		// segments (a 5m→8m→5m series would report the speedup against a
 		// 6.5m average instead of the 8m plateau) and make the p-value
-		// test the wrong hypothesis.
-		segStart := 0
+		// test the wrong hypothesis. The level before reads at most
+		// levelWindow runs back, so older history cannot move it.
+		segStart := max(0, cp.Index-levelWindow)
 		if cpIdx > 0 {
-			segStart = cps[cpIdx-1].Index
+			segStart = max(segStart, cps[cpIdx-1].Index)
 		}
 		postChangeEnd := len(s.durations)
 		if cpIdx+1 < len(cps) {
@@ -159,8 +155,7 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 
 		// Segment levels are medians of the raw values. A mean would let
 		// one extreme outlier manufacture a large "% change" out of a
-		// flat level, and the clamped series is fitted to the whole
-		// history, which pulls a short segment toward the long one.
+		// flat level.
 		beforeMean := stats.Median(before)
 		afterMean := stats.Median(after)
 		if c.notableOnly && math.Abs(afterMean-beforeMean) < minAbsDeltaSeconds {
@@ -214,7 +209,7 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 				ChangeIdx:      cp.Index,
 				BeforeMean:     Duration(beforeMean * float64(time.Second)),
 				AfterMean:      Duration(afterMean * float64(time.Second)),
-				PriorLevel:     Duration(stats.Median(s.durations[:cp.Index]) * float64(time.Second)),
+				PriorLevel:     Duration(priorLevel(s.durations, cp.Index, direction) * float64(time.Second)),
 				CurrentLevel:   Duration(currentLevel * float64(time.Second)),
 				PctChange:      pctChange,
 				Direction:      direction,
@@ -230,6 +225,21 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 	}
 
 	return findings
+}
+
+// priorLevel is the median of up to levelWindow runs before idx. When two
+// levels split those runs evenly, their mean is a level the series never
+// had, so the middle run on the side the shift moves to is taken: a spell
+// has to hold for over half the window to become the level.
+func priorLevel(durations []float64, idx int, direction string) float64 {
+	before := slices.Sorted(slices.Values(durations[max(0, idx-levelWindow):idx]))
+	if len(before) == 0 {
+		return 0
+	}
+	if direction == DirectionSlowdown {
+		return before[len(before)/2]
+	}
+	return before[(len(before)-1)/2]
 }
 
 // seededRNG returns an RNG deterministically derived from the change point's

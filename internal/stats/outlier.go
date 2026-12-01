@@ -2,7 +2,6 @@ package stats
 
 import (
 	"math"
-	"slices"
 	"sort"
 )
 
@@ -104,54 +103,6 @@ func MADOutliers(data []float64, threshold float64) (outliers []OutlierResult) {
 	}
 
 	return outliers
-}
-
-// ClampOutliers replaces extreme values with the nearest fence value: beyond
-// Q3 + multiplier×IQR, or below Q1 - multiplier×IQR. A run of at least keepRun
-// consecutive values beyond the same fence is a level of its own, not a set
-// of outliers, and is left as it is.
-func ClampOutliers(data []float64, multiplier float64, keepRun int) []float64 {
-	if len(data) < 5 {
-		return data
-	}
-
-	q1, q3, iqr := IQR(data)
-	if iqr == 0 {
-		return data
-	}
-
-	lower := q1 - multiplier*iqr
-	upper := q3 + multiplier*iqr
-	fenceFor := func(v float64) (fence float64, beyond bool) {
-		switch {
-		case v > upper:
-			return upper, true
-		case v < lower:
-			return lower, true
-		default:
-			return 0, false
-		}
-	}
-
-	result := slices.Clone(data)
-	for start := 0; start < len(data); {
-		fence, beyond := fenceFor(data[start])
-		end := start + 1
-		for end < len(data) {
-			f, b := fenceFor(data[end])
-			if b != beyond || f != fence {
-				break
-			}
-			end++
-		}
-		if beyond && end-start < keepRun {
-			for i := start; i < end; i++ {
-				result[i] = fence
-			}
-		}
-		start = end
-	}
-	return result
 }
 
 // percentileRank returns what percentile a value falls at in a sorted slice

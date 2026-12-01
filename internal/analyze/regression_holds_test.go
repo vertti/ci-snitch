@@ -85,11 +85,30 @@ func TestChangePoints_SlowdownThatStillHoldsIsARegression(t *testing.T) {
 }
 
 func TestChangePoints_SlowdownUndoneAfterAFewRunsIsNotARegression(t *testing.T) {
-	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{6, 90}, plateau{40, 60}))
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{14, 90}, plateau{40, 60}))
+}
+
+func TestChangePoints_SlowdownIsNotARegressionOnceSixOfTheLastTenRunsAreBack(t *testing.T) {
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{12, 90}, plateau{6, 60}))
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{15, 90}, plateau{8, 60}))
+	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{40, 60}, plateau{15, 90}, plateau{4, 60}))
+}
+
+func TestChangePoints_SpikeOfSixRunsIsNoShift(t *testing.T) {
+	assert.Empty(t, notableShifts(t, plateau{40, 60}, plateau{6, 90}, plateau{40, 60}))
 }
 
 func TestChangePoints_ReturnFromAShortSpeedupIsNotARegression(t *testing.T) {
-	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{60, 90}, plateau{10, 55}, plateau{20, 90}))
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{60, 90}, plateau{14, 55}, plateau{20, 90}))
+}
+
+func TestChangePoints_SpellMustHoldForOverHalfTheLevelWindowToBecomeTheLevel(t *testing.T) {
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{60, 90}, plateau{15, 55}, plateau{20, 90}),
+		"15 of the 30 runs before the return were faster: the job is back where it was")
+	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{60, 90}, plateau{16, 55}, plateau{20, 90}),
+		"16 of the 30 runs before the return were faster: that had become its level")
+	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{40, 60}, plateau{15, 90}, plateau{40, 60}))
+	assert.Equal(t, CategorySpeedup, speedupCategory(t, plateau{40, 60}, plateau{16, 90}, plateau{40, 60}))
 }
 
 func TestChangePoints_LosingALongHeldSpeedupIsARegression(t *testing.T) {
@@ -117,11 +136,11 @@ func TestChangePoints_SpeedupThatStillHoldsIsASpeedup(t *testing.T) {
 }
 
 func TestChangePoints_SpeedupThatOnlyUndidAShortSlowdownIsNotASpeedup(t *testing.T) {
-	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{40, 60}, plateau{6, 90}, plateau{40, 60}))
+	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{40, 60}, plateau{14, 90}, plateau{40, 60}))
 }
 
 func TestChangePoints_SpeedupThatWasLostIsNotASpeedup(t *testing.T) {
-	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{60, 90}, plateau{10, 55}, plateau{20, 90}))
+	assert.Equal(t, CategoryReverted, speedupCategory(t, plateau{60, 90}, plateau{14, 55}, plateau{20, 90}))
 }
 
 func TestChangePoints_SpeedupFromAPeakToBelowThePriorLevelIsASpeedup(t *testing.T) {
@@ -129,7 +148,7 @@ func TestChangePoints_SpeedupFromAPeakToBelowThePriorLevelIsASpeedup(t *testing.
 }
 
 func TestChangePoints_VolatileJobThatNeverCameBackFromASlowdownHasARegression(t *testing.T) {
-	shifts := notableShifts(t, plateau{30, 13}, plateau{20, 98}, plateau{15, 128}, plateau{15, 91}, plateau{15, 120}, plateau{15, 90})
+	shifts := notableShifts(t, plateau{30, 13}, plateau{20, 98}, plateau{20, 128}, plateau{20, 91}, plateau{20, 120}, plateau{20, 90})
 
 	require.GreaterOrEqual(t, len(shifts), 4, "the fixture must bounce enough to count as oscillating")
 	assert.Equal(t, CategoryRegression, shifts[0].Category, "13s to 98s, and never under 90s again")
@@ -139,7 +158,7 @@ func TestChangePoints_VolatileJobThatNeverCameBackFromASlowdownHasARegression(t 
 }
 
 func TestChangePoints_VolatileJobThatKeptASpeedupHasASpeedup(t *testing.T) {
-	shifts := notableShifts(t, plateau{30, 128}, plateau{20, 40}, plateau{15, 25}, plateau{15, 45}, plateau{15, 22}, plateau{15, 44})
+	shifts := notableShifts(t, plateau{30, 128}, plateau{20, 40}, plateau{20, 25}, plateau{20, 45}, plateau{20, 22}, plateau{20, 44})
 
 	require.GreaterOrEqual(t, len(shifts), 4, "the fixture must bounce enough to count as oscillating")
 	assert.Equal(t, CategorySpeedup, shifts[0].Category, "128s to 40s, and never over 45s again")
@@ -149,7 +168,7 @@ func TestChangePoints_VolatileJobThatKeptASpeedupHasASpeedup(t *testing.T) {
 }
 
 func TestChangePoints_JobBouncingBetweenTwoLevelsHasNoRegressionWhereverItEnds(t *testing.T) {
-	shifts := notableShifts(t, plateau{20, 60}, plateau{15, 90}, plateau{15, 60}, plateau{15, 90}, plateau{15, 60}, plateau{15, 90})
+	shifts := notableShifts(t, plateau{20, 60}, plateau{20, 90}, plateau{20, 60}, plateau{20, 90}, plateau{20, 60}, plateau{20, 90})
 
 	require.GreaterOrEqual(t, len(shifts), 4)
 	for _, category := range categoriesOf(shifts) {

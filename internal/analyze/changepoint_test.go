@@ -165,7 +165,7 @@ func TestChangePointAnalyzer_SegmentsBoundedByNeighboringChangePoints(t *testing
 	require.NotNil(t, slowdown, "expected a slowdown change point")
 	require.NotNil(t, speedup, "expected a speedup change point")
 
-	// Generous bounds to absorb CUSUM detection lag; the unbounded-segment
+	// Generous bounds to absorb detection lag; the unbounded-segment
 	// bug lands both dilutedly at ~390s, well outside them.
 	assert.Greater(t, time.Duration(slowdown.AfterMean).Seconds(), 450.0,
 		"slowdown after-mean must reflect the 8m plateau, not include the revert tail")
@@ -332,15 +332,15 @@ func TestChangePointAnalyzer_Persistence_Sustained(t *testing.T) {
 }
 
 func TestChangePointAnalyzer_Persistence_Transient(t *testing.T) {
-	// 20 runs at 5min, then 10 at 8min, then 20 back at 5min — transient spike.
-	durations := make([]time.Duration, 50)
+	// 20 runs at 5min, then 15 at 8min, then 20 back at 5min — transient spike.
+	durations := make([]time.Duration, 55)
 	for i := range 20 {
 		durations[i] = 5*time.Minute + time.Duration(i%3)*time.Second
 	}
-	for i := 20; i < 30; i++ {
+	for i := 20; i < 35; i++ {
 		durations[i] = 8*time.Minute + time.Duration(i%3)*time.Second
 	}
-	for i := 30; i < 50; i++ {
+	for i := 35; i < 55; i++ {
 		durations[i] = 5*time.Minute + time.Duration(i%3)*time.Second
 	}
 
@@ -363,12 +363,12 @@ func TestChangePointAnalyzer_Persistence_Transient(t *testing.T) {
 }
 
 func TestChangePointAnalyzer_Persistence_Inconclusive(t *testing.T) {
-	// 15 runs at 5min, then only 5 at 8min — too few post-change runs to classify.
-	durations := make([]time.Duration, 20)
-	for i := range 15 {
+	// 20 runs at 5min, then only 7 at 8min — too few post-change runs to classify.
+	durations := make([]time.Duration, 27)
+	for i := range 20 {
 		durations[i] = 5*time.Minute + time.Duration(i%3)*time.Second
 	}
-	for i := 15; i < 20; i++ {
+	for i := 20; i < 27; i++ {
 		durations[i] = 8*time.Minute + time.Duration(i%3)*time.Second
 	}
 
@@ -390,11 +390,7 @@ func TestChangePointAnalyzer_Persistence_Inconclusive(t *testing.T) {
 	}
 	require.NotNil(t, slowdown, "the 5m->8m shift must be detected")
 	assert.Equal(t, PersistenceInconclusive, slowdown.Persistence)
-	// Onset backtracking may include the jitter point directly before the
-	// shift (it sits above mu+k with this fixture's tiny variance), so the
-	// post-change segment is 5 or 6 — a range, not a pinned internal value.
-	assert.InDelta(t, 5.5, float64(slowdown.PostChangeRuns), 0.6,
-		"post-change segment should cover roughly the 5 shifted runs")
+	assert.Equal(t, 7, slowdown.PostChangeRuns)
 }
 
 func TestChangePointDetail_Type(t *testing.T) {
@@ -423,7 +419,7 @@ func TestChangePointAnalyzer_ShortEarlyRegimeKeepsItsLevel(t *testing.T) {
 	// Six runs at a 5.3-minute median, two of them slow for unrelated reasons,
 	// then 230 runs around 20 minutes.
 	durations := []time.Duration{810 * time.Second, 306 * time.Second, 318 * time.Second, 318 * time.Second, 936 * time.Second, 312 * time.Second}
-	durations = append(durations, plateaus(230, 20*time.Minute)...)
+	durations = append(durations, plateaus(231, 20*time.Minute)[1:]...)
 
 	findings := analyzeChangePoints(t, durations)
 	require.NotEmpty(t, findings)
