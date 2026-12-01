@@ -2,7 +2,13 @@
   Top CI time:  CI (4h10m)
   Failing:  CI (15%)
 
-CI  50 runs, median 5m, p95 7m, total 4h10m
+── Where the time goes: 0.9 runner hours per week ──
+              RUNS/WEEK  TYPICAL  SLOW  RUNNER H/WEEK  SHARE
+  CI / build       11.3       3m    4m            0.6    62%
+  CI / test        11.3       2m    3m            0.3    38%
+  0.1 runner hours per week (9%) ran in failed runs.
+
+CI
   |- build  50 runs  median 3m  p95 4m  min 2m  max 6m
   `- test   50 runs  median 2m  p95 3m  min 1m  max 4m
 

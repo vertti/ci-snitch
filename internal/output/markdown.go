@@ -27,6 +27,9 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 
 	g := groupByType(result.Findings)
 
+	if result.Overview != nil {
+		writeOverviewMD(w, result.Overview, false)
+	}
 	mdWriteSummaries(w, g.Summaries)
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)
 	mdWriteStepRegressions(w, g.StepRegressions)
@@ -36,7 +39,7 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 		writeStepTotalsMD(w, result.StepTotals)
 		_, _ = fmt.Fprintln(w)
 	}
-	mdWriteSteps(w, g.Steps)
+	mdWriteSteps(w, g.Steps, m.Verbose)
 
 	return out.Err()
 }
@@ -47,21 +50,19 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 		if !ok {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "### %s\n", d.Workflow)
-		_, _ = fmt.Fprintf(w, "%d runs, median %s, p95 %s, total CI time %s\n\n",
-			d.Stats.TotalRuns, fmtDur(d.Stats.Median), fmtDur(d.Stats.P95), fmtTotalTime(d.Stats.TotalTime))
-
-		if len(d.Jobs) > 0 {
-			_, _ = fmt.Fprintln(w, "| Job | Runs | Median | P95 | Min | Max |")
-			_, _ = fmt.Fprintln(w, "|-----|------|--------|-----|-----|-----|")
-			for _, job := range d.Jobs {
-				_, _ = fmt.Fprintf(w, "| %s | %d | %s | %s | %s | %s |\n",
-					escMD(job.Name), job.Stats.TotalRuns,
-					fmtDur(job.Stats.Median), fmtDur(job.Stats.P95),
-					fmtDur(job.Stats.Min), fmtDur(job.Stats.Max))
-			}
-			_, _ = fmt.Fprintln(w)
+		if len(d.Jobs) == 0 {
+			continue
 		}
+		_, _ = fmt.Fprintf(w, "### %s\n\n", d.Workflow)
+		_, _ = fmt.Fprintln(w, "| Job | Runs | Median | P95 | Min | Max |")
+		_, _ = fmt.Fprintln(w, "|-----|------|--------|-----|-----|-----|")
+		for _, job := range d.Jobs {
+			_, _ = fmt.Fprintf(w, "| %s | %d | %s | %s | %s | %s |\n",
+				escMD(job.Name), job.Stats.TotalRuns,
+				fmtDur(job.Stats.Median), fmtDur(job.Stats.P95),
+				fmtDur(job.Stats.Min), fmtDur(job.Stats.Max))
+		}
+		_, _ = fmt.Fprintln(w)
 	}
 }
 
@@ -177,12 +178,16 @@ func mdWritePipelines(w io.Writer, findings []analyze.Finding) {
 	}
 }
 
-func mdWriteSteps(w io.Writer, findings []analyze.Finding) {
+func mdWriteSteps(w io.Writer, findings []analyze.Finding, verbose bool) {
 	if len(findings) == 0 {
 		return
 	}
+	shown := len(findings)
+	if !verbose {
+		shown = min(5, shown)
+	}
 	_, _ = fmt.Fprintln(w, "## Step-Level Timing")
-	for _, f := range findings {
+	for _, f := range findings[:shown] {
 		d, ok := f.Detail.(analyze.StepTimingDetail)
 		if !ok {
 			continue
@@ -195,5 +200,8 @@ func mdWriteSteps(w io.Writer, findings []analyze.Finding) {
 				escMD(st.Name), fmtDur(st.Median), fmtDur(st.P95), st.PctOfJob)
 		}
 		_, _ = fmt.Fprintln(w)
+	}
+	if hidden := len(findings) - shown; hidden > 0 {
+		_, _ = fmt.Fprintf(w, "_%s hidden — use -v to include them._\n\n", moreJobs(hidden))
 	}
 }

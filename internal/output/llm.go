@@ -40,7 +40,10 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 	if note := oscillatingNote(g.Changepoints); note != "" {
 		_, _ = fmt.Fprintf(w, "\n%s.\n", note)
 	}
-	llmWriteSummaryTable(w, g.Summaries)
+	if result.Overview != nil {
+		_, _ = fmt.Fprintln(w)
+		writeOverviewMD(w, result.Overview, true)
+	}
 	llmWritePipelines(w, g.Pipelines)
 	if len(result.StepTotals) > 0 {
 		_, _ = fmt.Fprintln(w)
@@ -134,30 +137,6 @@ func llmWritePriorityFailures(w io.Writer, failures []analyze.Finding) (wrote bo
 		_, _ = fmt.Fprint(w, "\n")
 	}
 	return wrote
-}
-
-func llmWriteSummaryTable(w io.Writer, summaries []analyze.Finding) {
-	_, _ = fmt.Fprint(w, "\n## Workflow Summaries\n\n")
-	_, _ = fmt.Fprint(w, "| Workflow | Runs | Median | P95 | Queue | Total |\n")
-	_, _ = fmt.Fprint(w, "|----------|------|--------|-----|-------|-------|\n")
-	for _, f := range summaries {
-		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
-			continue
-		}
-		queueStr := "-"
-		if d.Queue.Median.Std() > 0 {
-			queueStr = fmtDur(d.Queue.Median)
-			if notableQueue(&d.Queue) {
-				queueStr += fmt.Sprintf(" (p95 %s)", fmtDur(d.Queue.P95))
-			}
-		}
-		_, _ = fmt.Fprintf(w, "| %s | %d | %s | %s | %s | %s |\n",
-			escMD(d.Workflow), d.Stats.TotalRuns,
-			fmtDur(d.Stats.Median), fmtDur(d.Stats.P95),
-			queueStr,
-			fmtTotalTime(d.Stats.TotalTime))
-	}
 }
 
 func llmWritePipelines(w io.Writer, pipelines []analyze.Finding) {
