@@ -88,6 +88,12 @@ func TestChangePoints_SlowdownUndoneAfterAFewRunsIsNotARegression(t *testing.T) 
 	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{14, 90}, plateau{40, 60}))
 }
 
+func TestChangePoints_SlowdownIsNotARegressionOnceSixOfTheLastTenRunsAreBack(t *testing.T) {
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{12, 90}, plateau{6, 60}))
+	assert.Equal(t, CategoryReverted, slowdownCategory(t, plateau{40, 60}, plateau{15, 90}, plateau{8, 60}))
+	assert.Equal(t, CategoryRegression, slowdownCategory(t, plateau{40, 60}, plateau{15, 90}, plateau{4, 60}))
+}
+
 func TestChangePoints_SpikeOfSixRunsIsNoShift(t *testing.T) {
 	assert.Empty(t, notableShifts(t, plateau{40, 60}, plateau{6, 90}, plateau{40, 60}))
 }

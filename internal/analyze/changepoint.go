@@ -21,7 +21,7 @@ type ChangePointDetail struct {
 	BeforeMean     Duration  `json:"before_mean"`   // median of the segment before the change
 	AfterMean      Duration  `json:"after_mean"`    // median of the segment after it
 	PriorLevel     Duration  `json:"prior_level"`   // median of up to levelWindow runs before the change
-	CurrentLevel   Duration  `json:"current_level"` // median of the runs after the job's last change
+	CurrentLevel   Duration  `json:"current_level"` // median of the last currentWindow runs
 	PctChange      float64   `json:"pct_change"`
 	Direction      string    `json:"direction"`
 	PValue         float64   `json:"p_value"`
@@ -70,6 +70,9 @@ const (
 	minAbsDeltaSeconds = 10.0
 	// levelWindow is how many runs back a level is read from.
 	levelWindow = 30
+	// currentWindow is how many of the latest runs give the level a series
+	// ends at.
+	currentWindow = 10
 )
 
 // Analyze implements Analyzer.
@@ -124,10 +127,10 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 	var findings []Finding
 
 	cps := stats.DetectShifts(s.durations, minSeg)
-	var currentLevel float64
-	if len(cps) > 0 {
-		currentLevel = stats.Median(s.durations[cps[len(cps)-1].Index:])
-	}
+	// A shift that was undone goes unseen until enough runs follow, so the
+	// level the series ends at is read from its latest runs, not from the
+	// last change point on.
+	currentLevel := stats.Median(s.durations[max(0, len(s.durations)-currentWindow):])
 	for cpIdx, cp := range cps {
 		// The run where the change surfaced, for commit/date context
 		run := s.runs[cp.Index]
