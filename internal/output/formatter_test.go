@@ -135,7 +135,7 @@ func TestTableFormatter(t *testing.T) {
 	assert.Contains(t, out, "50 runs")
 	assert.Contains(t, out, "build")
 	assert.Contains(t, out, "test")
-	assert.Contains(t, out, "Outliers")
+	assert.NotContains(t, out, "Outliers")
 	assert.Contains(t, out, "Change Points")
 	assert.Contains(t, out, "50 runs analyzed")
 }
@@ -191,11 +191,7 @@ func TestMarkdownFormatter(t *testing.T) {
 	assert.Contains(t, out, "▲")
 	assert.NotContains(t, out, "**slowdown")
 
-	// Outlier section renders grouped data with table rows
-	assert.Contains(t, out, "## Outliers (2 groups)")
-	assert.Contains(t, out, "| Count |")
-	assert.Contains(t, out, "| critical | CI / build | 5 | 15m")
-	assert.Contains(t, out, "p99")
+	assert.NotContains(t, out, "Outliers")
 
 	// Parity with table/JSON (U4): the README markets markdown for PR
 	// comments alongside failure/cost/pipeline features.
@@ -342,8 +338,7 @@ func TestTableFormatter_AllSections(t *testing.T) {
 	assert.Contains(t, out, "500 mins")
 	assert.Contains(t, out, "Failure Rates")
 	assert.Contains(t, out, "15%")
-	assert.Contains(t, out, "Outliers")
-	assert.Contains(t, out, "5x")
+	assert.NotContains(t, out, "Outliers")
 	assert.Contains(t, out, "Change Points")
 	assert.Contains(t, out, "build")
 	assert.Contains(t, out, "Volatility")
@@ -433,12 +428,8 @@ func TestJSONFormatter_EmptyDiagnosticsIsArray(t *testing.T) {
 func TestMarkdownFormatter_EscapesPipesInNames(t *testing.T) {
 	result := &analyze.AnalysisResult{
 		Findings: []analyze.Finding{{
-			Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning,
-			Detail: analyze.OutlierGroupDetail{
-				WorkflowName: "build|test", JobName: "job|name", Count: 2,
-				WorstDuration: dur(10 * time.Minute), WorstPercentile: 97,
-				WorstCommitSHA: "aabbccdd", MaxSeverity: analyze.SeverityWarning,
-			},
+			Type: analyze.TypeFailure, Severity: analyze.SeverityWarning,
+			Detail: analyze.FailureDetail{Workflow: "build|test", FailureRate: 0.2, FailureCount: 2, TotalRuns: 10},
 		}},
 	}
 	var buf bytes.Buffer
@@ -446,24 +437,6 @@ func TestMarkdownFormatter_EscapesPipesInNames(t *testing.T) {
 	assert.Contains(t, buf.String(), `build\|test`,
 		"an unescaped pipe in a name breaks the markdown table")
 	assert.NotContains(t, buf.String(), "| build|test |")
-}
-
-func TestMarkdownFormatter_PercentileDisplayFloors(t *testing.T) {
-	result := &analyze.AnalysisResult{
-		Findings: []analyze.Finding{{
-			Type: analyze.TypeOutlier, Severity: analyze.SeverityWarning,
-			Detail: analyze.OutlierGroupDetail{
-				WorkflowName: "CI", JobName: "build", Count: 1,
-				WorstDuration: dur(10 * time.Minute), WorstPercentile: 99.8,
-				WorstCommitSHA: "aabbccdd", MaxSeverity: analyze.SeverityWarning,
-			},
-		}},
-	}
-	var buf bytes.Buffer
-	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
-	assert.Contains(t, buf.String(), "p99")
-	assert.NotContains(t, buf.String(), "p100",
-		`"slower than 100% of runs" includes the run itself`)
 }
 
 func TestProgress_QuietDiscardsEverything(t *testing.T) {

@@ -68,10 +68,6 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writeFailureTable(w, g.Failures)
 	}
 
-	if len(g.Outliers) > 0 {
-		p.writeOutlierTable(w, g.Outliers)
-	}
-
 	if len(g.Changepoints) > 0 {
 		p.writeChangePointTable(w, g.Changepoints, t.Verbose)
 	}
@@ -514,61 +510,6 @@ func (p *palette) writeFailureTable(w io.Writer, findings []analyze.Finding) {
 	_, _ = fmt.Fprintln(w)
 }
 
-func (p *palette) writeOutlierTable(w io.Writer, findings []analyze.Finding) {
-	// Findings are already grouped by postprocessor into OutlierGroupDetail.
-	// Sort by worst duration descending.
-	sorted := make([]analyze.Finding, len(findings))
-	copy(sorted, findings)
-	slices.SortFunc(sorted, func(a, b analyze.Finding) int {
-		ad, _ := a.Detail.(analyze.OutlierGroupDetail)
-		bd, _ := b.Detail.(analyze.OutlierGroupDetail)
-		if bd.WorstDuration > ad.WorstDuration {
-			return 1
-		}
-		if bd.WorstDuration < ad.WorstDuration {
-			return -1
-		}
-		return 0
-	})
-
-	_, _ = fmt.Fprintf(w, "%s── Outliers (%d groups) ──%s\n", p.dim, len(sorted), p.reset)
-
-	maxSubject := 0
-	for _, f := range sorted {
-		d, _ := f.Detail.(analyze.OutlierGroupDetail)
-		subject := d.WorkflowName
-		if d.JobName != "" {
-			subject += " / " + d.JobName
-		}
-		if len(subject) > maxSubject {
-			maxSubject = len(subject)
-		}
-	}
-
-	for _, f := range sorted {
-		d, _ := f.Detail.(analyze.OutlierGroupDetail)
-		subject := d.WorkflowName
-		if d.JobName != "" {
-			subject += " / " + d.JobName
-		}
-		durColor := p.yellow
-		if d.MaxSeverity == analyze.SeverityCritical {
-			durColor = p.red
-		}
-		countStr := fmt.Sprintf("%dx", d.Count)
-		if d.Count == 1 {
-			countStr = "  "
-		}
-		_, _ = fmt.Fprintf(w, "  %s %-*s  %s%-3s%s %s%-8s%s %s%s%s  %s%s%s\n",
-			p.severityDot(d.MaxSeverity), maxSubject, subject,
-			p.bold, countStr, p.reset,
-			durColor, fmtDur(d.WorstDuration), p.reset,
-			p.dim, fmtPercentile(d.WorstPercentile), p.reset,
-			p.dim, truncSHA(d.WorstCommitSHA), p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
 func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding, verbose bool) {
 	// Split by category (set by postprocessor)
 	var actionable, oscillating, minor []analyze.Finding
@@ -696,23 +637,9 @@ func (p *palette) formatPersistence(d *analyze.ChangePointDetail) string {
 	}
 }
 
-// severityDot returns a colored dot. Single visible char so alignment is consistent.
-func (p *palette) severityDot(severity string) string {
-	switch severity {
-	case analyze.SeverityCritical:
-		return p.red + "●" + p.reset
-	case analyze.SeverityWarning:
-		return p.yellow + "●" + p.reset
-	default:
-		return p.dim + "●" + p.reset
-	}
-}
-
 func (p *palette) writeLegend(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "\n%s", p.dim)
 	_, _ = fmt.Fprint(w, "Volatility (p95/median): [variable] 1.3-2x  [spiky] 2-3x  [volatile] >3x\n")
-	_, _ = fmt.Fprintf(w, "Outliers: %s●%s critical (p99+)  %s●%s warning (p95+)  %s●%s info\n",
-		p.red, p.dim, p.yellow, p.dim, p.dim, p.dim)
 	_, _ = fmt.Fprint(w, "Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs\n")
 	_, _ = fmt.Fprintf(w, "%s", p.reset)
 }
