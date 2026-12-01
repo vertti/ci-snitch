@@ -17,6 +17,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
 - **Overview** — where the job time goes: runner hours per week for the ten largest rows (workflows, or the job groups of a workflow that holds over half of the job time), and how much ran in cancelled and failed runs (`overview` in JSON)
+- **Wait per push** — how long a pull-request push waits for its runs, from the first run's creation to the last one's end: the median, the 90th percentile, and which workflow ends last how often and by how much (`push_wait` in JSON only). A push is the runs of one commit created within two minutes of the first; later runs of the commit, re-runs, and pushes that were cancelled or waited for approval are left out
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
 - **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail. A step that got slower in several jobs within two days is one line, for the job where it gained the most time
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring (in JSON output)

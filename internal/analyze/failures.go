@@ -63,9 +63,10 @@ type FailureDetail struct {
 }
 
 const (
-	conclusionSuccess = "success"
-	conclusionSkipped = "skipped"
-	conclusionFailure = "failure"
+	conclusionSuccess   = "success"
+	conclusionSkipped   = "skipped"
+	conclusionFailure   = "failure"
+	conclusionCancelled = "cancelled"
 )
 
 // FailingStep identifies a step that frequently causes job failures.
@@ -178,7 +179,7 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 		switch details[i].Run.Conclusion {
 		case conclusionSuccess, "neutral":
 			// not a failure ("neutral" is a deliberate non-failing conclusion)
-		case "cancelled":
+		case conclusionCancelled:
 			s.cancellations++
 			s.byConclusion[details[i].Run.Conclusion]++
 		default:

@@ -48,6 +48,9 @@ type AnalysisResult struct {
 	StepTotals []StepTotal `json:"step_totals,omitempty"`
 	// Overview ranks workflows by job time, in runner hours per week.
 	Overview *Overview `json:"overview,omitempty"`
+	// PushWait is how long a pull-request push waits for its runs. It needs
+	// the default branch.
+	PushWait *PushWait `json:"push_wait,omitempty"`
 }
 
 // WorkflowReliability is one workflow's failure count over the runs that executed.
@@ -138,6 +141,7 @@ func (e *Engine) RunWithLead(ctx context.Context, lead Lead, details, allDetails
 	result.Findings = postProcess(result.Findings)
 	result.Reliability = workflowReliability(ac)
 	result.StepTotals = stepTotals(ac)
+	result.PushWait = pushWait(ac)
 
 	return result
 }
