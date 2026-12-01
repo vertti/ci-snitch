@@ -212,7 +212,7 @@ func queueTime(d *model.RunDetail) (time.Duration, bool) {
 	var first time.Time
 	for j := range d.Jobs {
 		job := &d.Jobs[j]
-		if job.Conclusion == "skipped" || job.StartedAt.IsZero() {
+		if job.Conclusion == conclusionSkipped || job.StartedAt.IsZero() {
 			continue
 		}
 		if first.IsZero() || job.StartedAt.Before(first) {

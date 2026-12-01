@@ -59,7 +59,7 @@ func stepSeries(details []model.RunDetail) map[stepKey]*changeSeries {
 			seconds := make(map[string]float64)
 			for st := range job.Steps {
 				step := &job.Steps[st]
-				if step.Conclusion != "success" {
+				if step.Conclusion != conclusionSuccess {
 					seconds[step.Name] = -1
 				}
 				if seconds[step.Name] >= 0 {

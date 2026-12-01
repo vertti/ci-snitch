@@ -12,10 +12,7 @@ import (
 	"github.com/vertti/ci-snitch/internal/preprocess"
 )
 
-const (
-	conclusionFailure = "failure"
-	conclusionSuccess = "success"
-)
+const conclusionFailure = "failure"
 
 func makeFailureDetails() []model.RunDetail {
 	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
