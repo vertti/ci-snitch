@@ -133,6 +133,29 @@ func fmtTotalTime(ad analyze.Duration) string {
 }
 
 // truncSHA returns the first 8 characters of a git SHA.
+// sinceNote dates a change point whose commit was looked for on the default
+// branch and names that commit when the job ran there again. It is empty for
+// a change point that carries the commit of the run where it starts.
+func sinceNote(d *analyze.ChangePointDetail) string {
+	switch {
+	case d.CommitSHA == "":
+		return "since " + d.Date.Format("2006-01-02")
+	case d.CommitBranch != "":
+		return fmt.Sprintf("since %s, first on %s at %#q", d.Date.Format("2006-01-02"), d.CommitBranch, truncSHA(d.CommitSHA))
+	}
+	return ""
+}
+
+// commitBranch is the branch the findings' commits were taken from, or "".
+func commitBranch(findings []analyze.Finding) string {
+	for _, f := range findings {
+		if d, ok := f.Detail.(analyze.ChangePointDetail); ok && d.CommitBranch != "" {
+			return d.CommitBranch
+		}
+	}
+	return ""
+}
+
 func truncSHA(sha string) string {
 	if len(sha) > 8 {
 		return sha[:8]
