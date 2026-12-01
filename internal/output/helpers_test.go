@@ -124,3 +124,22 @@ func TestDominantFailingStep_BelowThresholdIsDistributed(t *testing.T) {
 	_, dominant := dominantFailingStep(&d)
 	assert.False(t, dominant, "50%% is below the 60%% dominance share")
 }
+
+func TestGroupByType_HidesSeriesWithTooFewRuns(t *testing.T) {
+	g := groupByType([]analyze.Finding{
+		{Type: analyze.TypeSteps, Title: "steps, 19 runs", Detail: analyze.StepTimingDetail{TotalRuns: 19}},
+		{Type: analyze.TypeSteps, Title: "steps, 20 runs", Detail: analyze.StepTimingDetail{TotalRuns: 20}},
+		{Type: analyze.TypePipeline, Title: "pipeline, 19 runs", Detail: analyze.PipelineDetail{TotalRuns: 19}},
+		{Type: analyze.TypePipeline, Title: "pipeline, 20 runs", Detail: analyze.PipelineDetail{TotalRuns: 20}},
+		{Type: analyze.TypeFailure, Title: "1 of 5 failed", Detail: analyze.FailureDetail{TotalRuns: 5, FailureCount: 1}},
+		{Type: analyze.TypeFailure, Title: "2 of 19 failed", Detail: analyze.FailureDetail{TotalRuns: 19, FailureCount: 2}},
+		{Type: analyze.TypeFailure, Title: "3 of 5 failed", Detail: analyze.FailureDetail{TotalRuns: 5, FailureCount: 3}},
+		{Type: analyze.TypeFailure, Title: "1 of 20 failed", Detail: analyze.FailureDetail{TotalRuns: 20, FailureCount: 1}},
+	})
+
+	var shown []string
+	for _, f := range slices.Concat(g.Steps, g.Pipelines, g.Failures) {
+		shown = append(shown, f.Title)
+	}
+	assert.Equal(t, []string{"steps, 20 runs", "pipeline, 20 runs", "3 of 5 failed", "1 of 20 failed"}, shown)
+}
