@@ -192,7 +192,7 @@ func sumJobTime(all []model.RunDetail, inWindow func(*model.WorkflowRun) bool) o
 		sums.total += runTime
 		switch run.Conclusion {
 		case conclusionSuccess, "neutral":
-		case "cancelled":
+		case conclusionCancelled:
 			sums.cancelled += runTime
 		default:
 			sums.failed += runTime

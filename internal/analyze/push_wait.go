@@ -1,0 +1,138 @@
+package analyze
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/vertti/ci-snitch/internal/model"
+	"github.com/vertti/ci-snitch/internal/stats"
+)
+
+// PushWait is how long a pull-request push waits for its runs: from the
+// creation of the first to the end of the last.
+type PushWait struct {
+	Pushes int      `json:"pushes"`
+	P50    Duration `json:"p50"`
+	P90    Duration `json:"p90"`
+	// Last lists the workflows that ended last, the most frequent first.
+	Last []PushWaitLast `json:"last"`
+}
+
+// PushWaitLast is a workflow that was the last to end on some pushes.
+type PushWaitLast struct {
+	Workflow    string  `json:"workflow"`
+	Pushes      int     `json:"pushes"`
+	PctOfPushes float64 `json:"pct_of_pushes"`
+	// Lead is the median time it ended after the next workflow of the push.
+	Lead Duration `json:"lead"`
+}
+
+// burstWindow is how long after a commit's first run a run still belongs to
+// the push. Later runs of the commit are re-triggers: a label, a reopened
+// pull request.
+const burstWindow = 120 * time.Second
+
+// pushWait measures the pushes off the default branch that ran to the end. A
+// push with a cancelled run was superseded, so nobody waited for it.
+// ponytail: a branch force-pushed back to a commit it held before counts as a
+// re-trigger of that commit, not as a push.
+func pushWait(ac *AnalysisContext) *PushWait {
+	if ac.DefaultBranch == "" {
+		return nil
+	}
+	type commit struct{ sha, branch string }
+	var order []commit
+	runsOf := make(map[commit][]*model.WorkflowRun)
+	for i := range ac.AllDetails {
+		run := &ac.AllDetails[i].Run
+		if !startsAPush(run, ac.DefaultBranch) {
+			continue
+		}
+		key := commit{run.HeadSHA, run.HeadBranch}
+		if runsOf[key] == nil {
+			order = append(order, key)
+		}
+		runsOf[key] = append(runsOf[key], run)
+	}
+
+	var waits []float64
+	last := make(map[string]int)
+	leads := make(map[string][]float64)
+	for _, key := range order {
+		ends, pushed, ok := firstBurst(ac, runsOf[key])
+		if !ok {
+			continue
+		}
+		waits = append(waits, ends[0].at.Sub(pushed).Seconds())
+		last[ends[0].workflow]++
+		if len(ends) > 1 {
+			leads[ends[0].workflow] = append(leads[ends[0].workflow], ends[0].at.Sub(ends[1].at).Seconds())
+		}
+	}
+	if len(waits) == 0 {
+		return nil
+	}
+
+	wait := &PushWait{
+		Pushes: len(waits),
+		P50:    Duration(stats.Percentile(waits, 50) * float64(time.Second)),
+		P90:    Duration(stats.Percentile(waits, 90) * float64(time.Second)),
+	}
+	for workflow, pushes := range last {
+		wait.Last = append(wait.Last, PushWaitLast{
+			Workflow: workflow, Pushes: pushes, PctOfPushes: float64(pushes) / float64(len(waits)) * 100,
+			Lead: Duration(stats.Median(leads[workflow]) * float64(time.Second)),
+		})
+	}
+	slices.SortFunc(wait.Last, func(a, b PushWaitLast) int {
+		return cmp.Or(cmp.Compare(b.Pushes, a.Pushes), cmp.Compare(a.Workflow, b.Workflow))
+	})
+	return wait
+}
+
+// startsAPush reports whether a run can be part of a pull-request push: a
+// first attempt that ran, for a pull request or a push to a branch other than
+// the default one. Scheduled and comment-triggered runs carry the default
+// branch's commit and are left out by their event.
+func startsAPush(run *model.WorkflowRun, defaultBranch string) bool {
+	switch run.Event {
+	case "pull_request", "pull_request_target", "push":
+		return run.HeadBranch != defaultBranch && run.RunAttempt <= 1 && run.Conclusion != conclusionSkipped
+	}
+	return false
+}
+
+type workflowEnd struct {
+	workflow string
+	at       time.Time
+}
+
+// firstBurst returns when each workflow of a commit's push ended, the last
+// first, and when the push's first run was created. ok is false for a push
+// that was cancelled or has no run with an end.
+func firstBurst(ac *AnalysisContext, runs []*model.WorkflowRun) (ends []workflowEnd, pushed time.Time, ok bool) {
+	pushed = slices.MinFunc(runs, func(a, b *model.WorkflowRun) int { return a.CreatedAt.Compare(b.CreatedAt) }).CreatedAt
+	endOf := make(map[int64]time.Time)
+	for _, run := range runs {
+		if run.CreatedAt.Sub(pushed) > burstWindow {
+			continue
+		}
+		if run.Conclusion == conclusionCancelled {
+			return nil, pushed, false
+		}
+		if run.UpdatedAt.After(endOf[run.WorkflowID]) {
+			endOf[run.WorkflowID] = run.UpdatedAt
+		}
+	}
+	for id, at := range endOf {
+		ends = append(ends, workflowEnd{ac.WorkflowName(id), at})
+	}
+	if len(ends) == 0 {
+		return nil, pushed, false
+	}
+	slices.SortFunc(ends, func(a, b workflowEnd) int {
+		return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.workflow, b.workflow))
+	})
+	return ends, pushed, true
+}
