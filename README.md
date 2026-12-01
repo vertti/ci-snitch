@@ -16,6 +16,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Oscillation detection** — volatile jobs that bounce up/down are separated from real regressions
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
+- **Overview** — runner hours per week by workflow, and how much of the job time went into cancelled and failed runs (`overview` in JSON)
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
 - **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring

@@ -46,6 +46,8 @@ type AnalysisResult struct {
 	// StepTotals ranks step names by summed time; a step shared by many jobs
 	// is invisible in the per-job step findings.
 	StepTotals []StepTotal `json:"step_totals,omitempty"`
+	// Overview ranks workflows by job time, in runner hours per week.
+	Overview *Overview `json:"overview,omitempty"`
 }
 
 // WorkflowReliability is one workflow's failure count over the runs that executed.
