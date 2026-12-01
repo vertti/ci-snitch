@@ -65,11 +65,14 @@ func DetectShifts(data []float64, minSegment int) []ChangePoint {
 // onset dates the shift that the qualifying run near stands for. Every split
 // within shiftWindow/2 runs of it is fitted to the same stretch of runs, so
 // the fits compare: the onset is the split that moves the level the same way
-// and leaves those runs closest to the medians of their sides. Of equal
-// splits the latest wins, which is the first run that stays at the new level
-// when an extreme run sits two runs before it.
+// and leaves those runs closest to the medians of their sides, with no run
+// counting for more than outlierLimit.
 func onset(data []float64, near, minSegment int, slowdown bool) int {
 	n, reach := len(data), shiftWindow/2
+	limit := outlierLimit(data[max(0, near-shiftWindow):near], data[near:min(n, near+shiftWindow)])
+	if limit == 0 {
+		return near
+	}
 	lo, hi := max(0, near-reach-minSegment), min(n, near+reach+minSegment)
 	at, least := near, math.Inf(1)
 	for split := max(minSegment, near-reach); split <= min(n-minSegment, near+reach); split++ {
@@ -77,27 +80,45 @@ func onset(data []float64, near, minSegment int, slowdown bool) int {
 		if rises := Median(after) > Median(before); rises != slowdown || Median(after) == Median(before) {
 			continue
 		}
-		if cost := deviation(before) + deviation(after); cost <= least {
+		if cost := deviation(before, limit) + deviation(after, limit); cost < least {
 			at, least = split, cost
 		}
 	}
 	return at
 }
 
-// splitGain is how much closer the runs sit to the median of their own side
-// than to the median of both sides together. It grows with the size of the
-// shift and drops with every run on the wrong side of the split. An extreme
-// run adds to both terms and moves the gain by at most the step.
-func splitGain(before, after []float64) float64 {
-	return deviation(slices.Concat(before, after)) - deviation(before) - deviation(after)
+// outlierLimit is the most one run may count for when a split is fitted:
+// the step between the two sides, or three times their spread where that is
+// larger. An extreme run then weighs like one run on the wrong side of the
+// split, while a shift no bigger than the noise keeps all its evidence.
+func outlierLimit(before, after []float64) float64 {
+	levelBefore, levelAfter := Median(before), Median(after)
+	residuals := make([]float64, 0, len(before)+len(after))
+	for _, v := range before {
+		residuals = append(residuals, math.Abs(v-levelBefore))
+	}
+	for _, v := range after {
+		residuals = append(residuals, math.Abs(v-levelAfter))
+	}
+	// 1.4826 turns a median absolute deviation into a standard deviation.
+	return max(math.Abs(levelAfter-levelBefore), 3*1.4826*Median(residuals))
 }
 
-// deviation is how far the values sit from their median in total.
-func deviation(values []float64) float64 {
+// splitGain is how much closer the runs sit to the median of their own side
+// than to the median of both sides together. It grows with the size of the
+// shift and drops with every run on the wrong side of the split.
+func splitGain(before, after []float64) float64 {
+	unlimited := math.Inf(1)
+	return deviation(slices.Concat(before, after), unlimited) - deviation(before, unlimited) - deviation(after, unlimited)
+}
+
+// deviation is how far the values sit from their median in total, no value
+// counting for more than limit.
+func deviation(values []float64, limit float64) float64 {
 	median := Median(values)
 	sum := 0.0
 	for _, v := range values {
-		sum += math.Abs(v - median)
+		sum += min(math.Abs(v-median), limit)
 	}
 	return sum
 }

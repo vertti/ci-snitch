@@ -171,6 +171,20 @@ func TestDetectShifts_LowRunBeforeASpeedupDoesNotMoveItsDate(t *testing.T) {
 	}
 }
 
+func TestDetectShifts_ExtremeRunWithinTwoRunsOfAShiftDoesNotMoveItsDate(t *testing.T) {
+	runsAt := func(n int, level float64) []float64 { return slices.Repeat([]float64{level}, n) }
+	for name, c := range map[string]struct {
+		data []float64
+		want ChangePoint
+	}{
+		"extreme run two before, a second of jitter between": {slices.Concat(runsAt(38, 100), []float64{2000, 101}, runsAt(40, 200)), ChangePoint{40, "slowdown"}},
+		"low run right after a slowdown":                     {slices.Concat(runsAt(40, 100), []float64{200, 50}, runsAt(38, 200)), ChangePoint{40, "slowdown"}},
+		"extreme run right after a speedup":                  {slices.Concat(runsAt(40, 200), []float64{100, 1000}, runsAt(38, 100)), ChangePoint{40, "speedup"}},
+	} {
+		assert.Equal(t, []ChangePoint{c.want}, DetectShifts(c.data, 5), name)
+	}
+}
+
 func TestDetectShifts_FindsAShiftInValuesThatRepeat(t *testing.T) {
 	assert.Equal(t, []ChangePoint{{Index: 8, Direction: "slowdown"}},
 		DetectShifts(slices.Concat(slices.Repeat([]float64{100}, 8), slices.Repeat([]float64{200}, 8)), 5))
