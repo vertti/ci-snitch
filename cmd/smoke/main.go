@@ -60,6 +60,12 @@ func run() error {
 	}
 	fmt.Printf("Found %d workflows\n", len(workflows))
 
+	defaultBranch, err := c.DefaultBranch(ctx)
+	if err != nil || defaultBranch == "" {
+		return fmt.Errorf("default branch %q: %w", defaultBranch, err)
+	}
+	fmt.Printf("Default branch: %s\n", defaultBranch)
+
 	tgt, err := pickTarget(workflows, func(wf model.Workflow, since time.Time) ([]model.WorkflowRun, error) {
 		runs, warnings, err := c.FetchRuns(ctx, wf.ID, since, "")
 		for _, w := range warnings {
