@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +38,9 @@ type fakeFetcher struct {
 	// cancelDuringHydration simulates Ctrl+C arriving mid-hydration.
 	cancelDuringHydration context.CancelFunc
 
+	defaultBranch    string
+	defaultBranchErr error
+
 	// earlier holds, per workflow, the runs FetchRunsBefore serves, newest first.
 	earlier map[int64][]model.WorkflowRun
 
@@ -58,6 +62,10 @@ func (f *fakeFetcher) ListWorkflows(context.Context) ([]model.Workflow, error) {
 
 func (f *fakeFetcher) FetchRuns(_ context.Context, workflowID int64, _ time.Time, _ string) ([]model.WorkflowRun, []diag.Diagnostic, error) {
 	return f.runs[workflowID], f.listWarnings, nil
+}
+
+func (f *fakeFetcher) DefaultBranch(context.Context) (string, error) {
+	return f.defaultBranch, f.defaultBranchErr
 }
 
 func (f *fakeFetcher) FetchRunsBefore(_ context.Context, workflowID int64, before time.Time, n int, _ string) ([]model.WorkflowRun, error) {
@@ -954,4 +962,64 @@ func TestRun_WindowWithoutRunsIsStillAnErrorWhenTheLeadHasSome(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no runs found")
+}
+
+// shiftOffTheDefaultBranch is sixty hourly runs whose job gets slower at run
+// 30; every fourth run is a push to trunk and the rest are pull-request runs.
+func shiftOffTheDefaultBranch(since time.Time) []model.RunDetail {
+	details := make([]model.RunDetail, 60)
+	for i := range details {
+		d := runDetailAt(int64(i+1), 1, since.Add(time.Duration(i)*time.Hour))
+		if i >= 30 {
+			d.Jobs[0].CompletedAt = d.Jobs[0].CompletedAt.Add(time.Minute)
+			d.Run.UpdatedAt = d.Run.UpdatedAt.Add(time.Minute)
+		}
+		d.Run.Event, d.Run.HeadBranch, d.Run.HeadSHA = "pull_request", "feature", fmt.Sprintf("pr-%02d", i)
+		if i%4 == 0 {
+			d.Run.Event, d.Run.HeadBranch, d.Run.HeadSHA = "push", "trunk", fmt.Sprintf("trunk-%02d", i)
+		}
+		details[i] = d
+	}
+	return details
+}
+
+func changePointOf(t *testing.T, res *analyze.AnalysisResult) analyze.ChangePointDetail {
+	t.Helper()
+	for _, f := range res.Findings {
+		if d, ok := f.Detail.(analyze.ChangePointDetail); ok && f.Type == analyze.TypeChangepoint {
+			return d
+		}
+	}
+	require.Fail(t, "no change point found")
+	return analyze.ChangePointDetail{}
+}
+
+func TestRun_AChangePointNamesACommitOnTheDefaultBranch(t *testing.T) {
+	since := testBase
+	f := fetcherFor(shiftOffTheDefaultBranch(since)...)
+	f.defaultBranch = "trunk"
+
+	svc := &Service{Client: f, Prog: output.NewProgress()}
+	res, err := svc.Run(context.Background(), &Options{Repo: "example-org/example-repo", Since: since, Now: since.Add(72 * time.Hour)})
+	require.NoError(t, err)
+
+	point := changePointOf(t, &res)
+	assert.Equal(t, "trunk-32", point.CommitSHA)
+	assert.Equal(t, "trunk", point.CommitBranch)
+}
+
+func TestRun_WithoutTheDefaultBranchAChangePointNamesTheRunWhereItStarts(t *testing.T) {
+	since := testBase
+	f := fetcherFor(shiftOffTheDefaultBranch(since)...)
+	f.defaultBranchErr = errors.New("boom")
+
+	svc := &Service{Client: f, Prog: output.NewProgress()}
+	res, err := svc.Run(context.Background(), &Options{Repo: "example-org/example-repo", Since: since, Now: since.Add(72 * time.Hour)})
+	require.NoError(t, err)
+
+	point := changePointOf(t, &res)
+	assert.Equal(t, "pr-30", point.CommitSHA)
+	assert.Empty(t, point.CommitBranch)
+	require.NotEmpty(t, res.Diagnostics)
+	assert.Contains(t, res.Diagnostics[len(res.Diagnostics)-1].Message+res.Diagnostics[0].Message, "default branch")
 }

@@ -220,6 +220,15 @@ func (c *Client) FetchRuns(ctx context.Context, workflowID int64, since time.Tim
 	return all, warnings, nil
 }
 
+// DefaultBranch returns the repository's default branch.
+func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
+	repo, _, err := c.gh.Repositories.Get(ctx, c.owner, c.repo)
+	if err != nil {
+		return "", c.classifyAPIError(err)
+	}
+	return repo.GetDefaultBranch(), nil
+}
+
 // FetchRunsBefore returns the n most recent completed runs of a workflow
 // created before the UTC day of the given time, newest first, in one request.
 func (c *Client) FetchRunsBefore(ctx context.Context, workflowID int64, before time.Time, n int, branch string) ([]model.WorkflowRun, error) {

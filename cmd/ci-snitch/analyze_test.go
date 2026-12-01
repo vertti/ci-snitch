@@ -153,6 +153,8 @@ func (*stubFetcher) FetchRunsBefore(context.Context, int64, time.Time, int, stri
 	return nil, nil
 }
 
+func (*stubFetcher) DefaultBranch(context.Context) (string, error) { return "", nil }
+
 func (f *stubFetcher) FetchRunDetails(_ context.Context, _ []model.WorkflowRun) ([]model.RunDetail, []diag.Diagnostic) {
 	return f.details, nil
 }

@@ -26,6 +26,7 @@ type WorkflowFetcher interface {
 	ListWorkflows(ctx context.Context) ([]model.Workflow, error)
 	FetchRuns(ctx context.Context, workflowID int64, since time.Time, branch string) ([]model.WorkflowRun, []diag.Diagnostic, error)
 	FetchRunsBefore(ctx context.Context, workflowID int64, before time.Time, n int, branch string) ([]model.WorkflowRun, error)
+	DefaultBranch(ctx context.Context) (string, error)
 	FetchRunDetailsGraphQL(ctx context.Context, runs []model.WorkflowRun) ([]model.RunDetail, []diag.Diagnostic)
 	RateLimit(ctx context.Context) (github.RateLimitStatus, error)
 	GetCommitInfo(ctx context.Context, sha string) (github.CommitInfo, error)
@@ -176,6 +177,12 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// Run analysis
 	analyzeStart := time.Now()
 	engine := analyze.NewEngine(analyze.DefaultAnalyzers()...)
+	defaultBranch, err := s.Client.DefaultBranch(ctx)
+	if err != nil {
+		pipelineDiags = append(pipelineDiags, diag.Errorf(diag.KindNetwork, "global", err,
+			"could not read the default branch, so a change point names the commit of the run where it starts: %v", err))
+	}
+	engine.DefaultBranch = defaultBranch
 	workflowNames := make(map[int64]string, len(workflows))
 	for _, wf := range workflows {
 		workflowNames[wf.ID] = wf.Name
