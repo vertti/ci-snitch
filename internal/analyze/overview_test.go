@@ -12,50 +12,54 @@ import (
 
 var overviewStart = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 
-func overviewJob(name string, startsAfter, lasts time.Duration) model.Job {
-	return model.Job{Name: name, StartedAt: overviewStart.Add(startsAfter), CompletedAt: overviewStart.Add(startsAfter + lasts)}
+type overviewJob struct {
+	name               string
+	startsAfter, lasts time.Duration
 }
 
-func overviewRun(workflowID int64, conclusion string, day int, wallClock time.Duration, jobs ...model.Job) model.RunDetail {
+// overviewRun is a run created on the given day whose jobs are timed from its start.
+func overviewRun(workflowID int64, conclusion string, day int, jobs ...overviewJob) model.RunDetail {
 	created := overviewStart.AddDate(0, 0, day)
-	return model.RunDetail{
-		Run: model.WorkflowRun{
-			WorkflowID: workflowID, Conclusion: conclusion,
-			CreatedAt: created, StartedAt: created, UpdatedAt: created.Add(wallClock),
-		},
-		Jobs: jobs,
+	rd := model.RunDetail{Run: model.WorkflowRun{WorkflowID: workflowID, Conclusion: conclusion, CreatedAt: created, StartedAt: created, UpdatedAt: created}}
+	for _, j := range jobs {
+		job := model.Job{Name: j.name, Conclusion: conclusion, StartedAt: created.Add(j.startsAfter), CompletedAt: created.Add(j.startsAfter + j.lasts)}
+		rd.Jobs = append(rd.Jobs, job)
+		if job.CompletedAt.After(rd.Run.UpdatedAt) {
+			rd.Run.UpdatedAt = job.CompletedAt
+		}
 	}
+	return rd
 }
 
 // Two weeks of runs: CI holds 14 of 20.1 job hours, Deploy 6, Tiny 0.1.
 func overviewFixture() (successful, all []model.RunDetail, names map[int64]string) {
-	ciJobs := func() []model.Job {
-		return []model.Job{
-			overviewJob("build (linux)", 0, 2*time.Hour),
-			overviewJob("build (mac)", 0, 2*time.Hour),
-			overviewJob("call / test", 2*time.Hour, time.Hour),
-			overviewJob("call / lint", 2*time.Hour, time.Hour),
-		}
+	ciJobs := []overviewJob{
+		{"build (linux)", 0, 2 * time.Hour},
+		{"build (mac)", 0, 2 * time.Hour},
+		{"call / test", 2 * time.Hour, time.Hour},
+		{"call / lint", 2 * time.Hour, time.Hour},
 	}
 	successful = []model.RunDetail{
-		overviewRun(1, "success", 0, 3*time.Hour, ciJobs()...),
-		overviewRun(1, "success", 7, 3*time.Hour, ciJobs()...),
-		overviewRun(2, "success", 1, 2*time.Hour, overviewJob("deploy", 0, 3*time.Hour)),
-		overviewRun(2, "success", 14, 4*time.Hour, overviewJob("deploy", 0, 3*time.Hour)),
-		overviewRun(3, "success", 2, 6*time.Minute, overviewJob("ping", 0, 6*time.Minute)),
+		overviewRun(1, "success", 0, ciJobs...),
+		overviewRun(1, "success", 7, ciJobs...),
+		overviewRun(2, "success", 1, overviewJob{"deploy", 0, 2 * time.Hour}),
+		overviewRun(2, "success", 13, overviewJob{"deploy", 0, 4 * time.Hour}),
+		overviewRun(3, "success", 2, overviewJob{"ping", 0, 6 * time.Minute}),
 	}
 	all = append([]model.RunDetail{
-		overviewRun(1, "failure", 3, time.Hour, overviewJob("build (linux)", 0, time.Hour)),
-		overviewRun(1, "cancelled", 4, time.Hour, overviewJob("build (mac)", 0, time.Hour)),
-		overviewRun(1, "skipped", 5, 0),
+		overviewRun(1, "failure", 3, overviewJob{"build (linux)", 0, time.Hour}),
+		overviewRun(1, "cancelled", 4, overviewJob{"build (mac)", 0, time.Hour}),
+		overviewRun(1, "skipped", 5),
 	}, successful...)
 	return successful, all, map[int64]string{1: "CI", 2: "Deploy", 3: "Tiny"}
 }
 
+var overviewEnd = overviewStart.AddDate(0, 0, 14)
+
 func TestBuildOverview_RanksByJobTimeAndSplitsTheWorkflowHoldingOverHalf(t *testing.T) {
 	successful, all, names := overviewFixture()
 
-	o := BuildOverview(successful, all, names, overviewStart)
+	o := BuildOverview(successful, all, names, overviewStart, overviewEnd)
 
 	require.NotNil(t, o)
 	assert.InDelta(t, 2.0, o.Weeks, 0.001)
@@ -85,7 +89,7 @@ func TestBuildOverview_RanksByJobTimeAndSplitsTheWorkflowHoldingOverHalf(t *test
 func TestBuildOverview_FoldsSmallRowsAndTotalsCancelledAndFailedRuns(t *testing.T) {
 	successful, all, names := overviewFixture()
 
-	o := BuildOverview(successful, all, names, overviewStart)
+	o := BuildOverview(successful, all, names, overviewStart, overviewEnd)
 
 	require.NotNil(t, o.Other)
 	assert.Equal(t, 1, o.Other.Rows)
@@ -96,7 +100,81 @@ func TestBuildOverview_FoldsSmallRowsAndTotalsCancelledAndFailedRuns(t *testing.
 }
 
 func TestBuildOverview_NothingWithoutJobTime(t *testing.T) {
-	assert.Nil(t, BuildOverview(nil, []model.RunDetail{overviewRun(1, "skipped", 0, 0)}, nil, overviewStart))
+	assert.Nil(t, BuildOverview(nil, []model.RunDetail{overviewRun(1, "skipped", 0)}, nil, overviewStart, overviewEnd))
+}
+
+func TestBuildOverview_JobNamedOnlyByItsMatrixValueKeepsItsTime(t *testing.T) {
+	all := []model.RunDetail{overviewRun(1, "success", 0, overviewJob{"(linux)", 0, time.Hour}, overviewJob{"lint", 0, time.Hour})}
+
+	o := BuildOverview(all, all, map[int64]string{1: "CI"}, overviewStart, overviewStart.AddDate(0, 0, 7))
+
+	require.Len(t, o.Rows, 2)
+	assert.ElementsMatch(t, []string{"(linux)", "lint"}, []string{o.Rows[0].JobGroup, o.Rows[1].JobGroup})
+	assert.InDelta(t, 100.0, o.Rows[0].PctOfJobTime+o.Rows[1].PctOfJobTime, 0.001)
+	assert.InDelta(t, 2.0, o.RunnerHoursPerWeek, 0.001)
+}
+
+func TestBuildOverview_RatesAreOverTheWholeWindowNotUpToTheNewestRun(t *testing.T) {
+	all := []model.RunDetail{
+		overviewRun(1, "success", 0, overviewJob{"build", 0, time.Hour}),
+		overviewRun(1, "success", 1, overviewJob{"build", 0, time.Hour}),
+	}
+
+	quietMonth := BuildOverview(all, all, nil, overviewStart, overviewStart.AddDate(0, 0, 30))
+	assert.InDelta(t, 2.0*7/30, quietMonth.RunnerHoursPerWeek, 0.001)
+	assert.InDelta(t, 2.0*7/30, quietMonth.Rows[0].RunsPerWeek, 0.001)
+
+	sixHours := BuildOverview(all[:1], all[:1], nil, overviewStart, overviewStart.Add(6*time.Hour))
+	assert.InDelta(t, 28.0, sixHours.RunnerHoursPerWeek, 0.001, "one job hour in six hours")
+}
+
+func TestBuildOverview_TypicalEndsWhenTheLastJobDoesNotWhenTheRunWasLastUpdated(t *testing.T) {
+	ci := overviewRun(1, "success", 0, overviewJob{"build", 0, 10 * time.Minute})
+	ci.Run.UpdatedAt = ci.Run.StartedAt.AddDate(0, 0, 2)
+	all := []model.RunDetail{ci, overviewRun(2, "success", 6, overviewJob{"deploy", 0, 10 * time.Minute})}
+
+	o := BuildOverview(all, all, map[int64]string{1: "CI", 2: "Deploy"}, overviewStart, overviewStart.AddDate(0, 0, 7))
+
+	require.Len(t, o.Rows, 2)
+	assert.Equal(t, Duration(10*time.Minute), o.Rows[0].Typical)
+	assert.Equal(t, Duration(10*time.Minute), o.Rows[1].Typical)
+}
+
+func TestBuildOverview_TypicalIgnoresRunsThatDidNotSucceed(t *testing.T) {
+	all := []model.RunDetail{
+		overviewRun(1, "success", 0, overviewJob{"build", 0, time.Hour}),
+		overviewRun(1, "failure", 1, overviewJob{"build", 0, time.Minute}),
+		overviewRun(1, "failure", 2, overviewJob{"build", 0, time.Minute}),
+		overviewRun(2, "success", 3, overviewJob{"deploy", 0, 2 * time.Hour}),
+	}
+
+	withFailures := BuildOverview(all, all, map[int64]string{1: "CI", 2: "Deploy"}, overviewStart, overviewStart.AddDate(0, 0, 7))
+
+	require.Len(t, withFailures.Rows, 2)
+	assert.Equal(t, "CI", withFailures.Rows[1].Workflow)
+	assert.Equal(t, Duration(time.Hour), withFailures.Rows[1].Typical)
+}
+
+func TestBuildOverview_CountsARunWhoseJobsHaveNoTimestamps(t *testing.T) {
+	untimed := overviewRun(1, "success", 1, overviewJob{"build", 0, time.Hour})
+	untimed.Jobs[0].CompletedAt = time.Time{}
+	skippedJob := overviewRun(1, "success", 2, overviewJob{"build", 0, time.Hour})
+	skippedJob.Jobs[0].Conclusion, skippedJob.Jobs[0].StartedAt, skippedJob.Jobs[0].CompletedAt = "skipped", time.Time{}, time.Time{}
+	all := []model.RunDetail{
+		overviewRun(1, "success", 0, overviewJob{"build", 0, time.Hour}),
+		untimed,
+		skippedJob,
+		overviewRun(2, "success", 3, overviewJob{"deploy", 0, time.Hour}),
+	}
+
+	byWorkflow := BuildOverview(all, all, map[int64]string{1: "CI", 2: "Deploy"}, overviewStart, overviewStart.AddDate(0, 0, 7))
+	require.Len(t, byWorkflow.Rows, 2)
+	assert.InDelta(t, 3.0, byWorkflow.Rows[0].RunsPerWeek, 0.001, "three CI runs executed; one has no job time")
+
+	byGroup := BuildOverview(all[:3], all[:3], map[int64]string{1: "CI"}, overviewStart, overviewStart.AddDate(0, 0, 7))
+	require.Len(t, byGroup.Rows, 1)
+	assert.Equal(t, "build", byGroup.Rows[0].JobGroup)
+	assert.InDelta(t, 2.0, byGroup.Rows[0].RunsPerWeek, 0.001, "the group ran in two runs; in the third its job was skipped")
 }
 
 func TestJobGroup(t *testing.T) {

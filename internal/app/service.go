@@ -47,6 +47,8 @@ type Options struct {
 	Workflow        string
 	IncludeFailures bool
 	Verbose         bool
+	// Now is when the scan's window ends; zero means the time the scan starts.
+	Now time.Time
 }
 
 // Service orchestrates the fetch → preprocess → analyze pipeline.
@@ -64,6 +66,10 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// No return path may leave a dangling status line; Done is idempotent,
 	// so the mid-run Done calls that end the fetch phase stay.
 	defer s.Prog.Done()
+	windowEnd := opts.Now
+	if windowEnd.IsZero() {
+		windowEnd = time.Now()
+	}
 	// Fetch workflows
 	s.Prog.Status("Discovering workflows...")
 	// The client wraps its own errors with context ("list workflows: ...").
@@ -171,7 +177,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	result.Meta.BranchCategory = opts.BranchCategory
 	result.Meta.Workflow = opts.Workflow
 	result.Meta.Since = opts.Since
-	result.Overview = analyze.BuildOverview(filtered, allDetails, workflowNames, opts.Since)
+	result.Overview = analyze.BuildOverview(filtered, allDetails, workflowNames, opts.Since, windowEnd)
 	result.Meta.Incomplete = incomplete
 	result.Meta.RetryAt = latestRetryTime(pipelineDiags)
 	result.Diagnostics = append(result.Diagnostics, pipelineDiags...)

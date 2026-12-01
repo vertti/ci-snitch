@@ -59,7 +59,10 @@ type FailureDetail struct {
 	RerunRate         float64        `json:"rerun_rate"`
 }
 
-const conclusionSuccess = "success"
+const (
+	conclusionSuccess = "success"
+	conclusionSkipped = "skipped"
+)
 
 // FailingStep identifies a step that frequently causes job failures.
 type FailingStep struct {
@@ -150,7 +153,7 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 	for i := range details {
 		// Skipped runs never executed: they belong in neither the failure
 		// count nor the denominator (path-filtered workflows produce many).
-		if details[i].Run.Conclusion == "skipped" {
+		if details[i].Run.Conclusion == conclusionSkipped {
 			continue
 		}
 		wfID := details[i].Run.WorkflowID
