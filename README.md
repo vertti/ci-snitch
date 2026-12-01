@@ -16,7 +16,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Oscillation detection** — volatile jobs that bounce up/down are separated from real regressions
 - **Failure & flakiness analysis** — failure rates, conclusion breakdowns, rerun tax, and failing step attribution
 - **Step-level timing** — identifies which steps within a job consume the most time
-- **Overview** — runner hours per week by workflow, and how much of the job time went into cancelled and failed runs (`overview` in JSON)
+- **Overview** — where the job time goes: runner hours per week for the ten largest workflows, and how much ran in cancelled and failed runs (`overview` in JSON)
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
 - **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
 - **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring (in JSON output)
@@ -57,7 +57,7 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 ## What it finds
 
-**Where your CI time goes** — ranked breakdown of every workflow and job by total compute time, with median and p95. The volatility score (p95/median) and billable minutes by runner type, with daily rate and "bang for buck" priority scoring, are in JSON.
+**Where your CI time goes** — the ten largest workflows by runner hours per week, each with its runs per week, typical (median) and slow (p95) wall-clock and its share of all job time. A workflow that holds over half of the job time is listed by job group. Below it, the jobs of each workflow with median and p95. The volatility score (p95/median) and billable minutes by runner type, with daily rate and "bang for buck" priority scoring, are in JSON.
 
 **Pipeline critical path** — maps sequential and parallel stages within each workflow. Identifies what determines wall-clock time vs. what runs in parallel ("Deploy to Test: 43% of wall-clock, waits for tests").
 

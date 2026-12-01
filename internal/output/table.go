@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
 )
@@ -41,7 +42,10 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 
 	if len(g.Summaries) > 0 {
 		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
-		p.writeSummaryTable(w, g.Summaries)
+		if result.Overview != nil {
+			p.writeOverview(w, result.Overview, queueByWorkflow(g.Summaries))
+		}
+		p.writeJobRows(w, g.Summaries)
 	}
 
 	if len(result.StepTotals) > 0 {
@@ -149,46 +153,61 @@ func (p *palette) writeTriageFailing(w io.Writer, failures []analyze.Finding) {
 	_, _ = fmt.Fprintln(w)
 }
 
-func (p *palette) writeSummaryTable(w io.Writer, findings []analyze.Finding) {
-	// Findings are already sorted by total CI time descending from the analyzer.
-	// Split into multi-job and single-job workflows so each group gets its own
-	// tabwriter context -- prevents a long name in one group from blowing up
-	// column widths in the other.
-	var multiJob, singleJob []indexedFinding
-	for i, f := range findings {
+// writeOverview prints where the job time goes: the largest rows, one line
+// for the rest, and what ran in runs that did not succeed.
+func (p *palette) writeOverview(w io.Writer, o *analyze.Overview, queues map[string]analyze.QueueStats) {
+	_, _ = fmt.Fprintf(w, "%s── Where the time goes: %s runner hours per week ──%s\n", p.dim, fmtNumber(o.RunnerHoursPerWeek), p.reset)
+	rows, rest := overviewShown(o)
+	table := [][]string{{"", "RUNS/WEEK", "TYPICAL", "SLOW", "RUNNER H/WEEK", "SHARE"}}
+	tags := []string{""}
+	for i := range rows {
+		table = append(table, []string{
+			overviewLabel(&rows[i]), fmtNumber(rows[i].RunsPerWeek), fmtDur(rows[i].Typical), fmtDur(rows[i].Slow),
+			fmtNumber(rows[i].RunnerHoursPerWeek), fmt.Sprintf("%.0f%%", rows[i].PctOfJobTime),
+		})
+		tag := ""
+		if rows[i].JobGroup == "" {
+			tag = p.fmtQueueTime(queues[rows[i].Workflow])
+		}
+		tags = append(tags, tag)
+	}
+	if rest.Rows > 0 {
+		table = append(table, []string{fmt.Sprintf("%d more", rest.Rows), "", "", "", fmtNumber(rest.RunnerHoursPerWeek), fmt.Sprintf("%.0f%%", rest.PctOfJobTime)})
+		tags = append(tags, "")
+	}
+
+	widths := make([]int, len(table[0]))
+	for _, cells := range table {
+		for i, cell := range cells {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	for r, cells := range table {
+		color, reset := "", ""
+		if r == 0 {
+			color, reset = p.dim, p.reset
+		}
+		_, _ = fmt.Fprintf(w, "  %s%-*s", color, widths[0], cells[0])
+		for i := 1; i < len(cells); i++ {
+			_, _ = fmt.Fprintf(w, "  %*s", widths[i], cells[i])
+		}
+		_, _ = fmt.Fprintf(w, "%s%s\n", reset, tags[r])
+	}
+	if lost := overviewLost(o); lost != "" {
+		_, _ = fmt.Fprintf(w, "  %s%s.%s\n", p.dim, lost, p.reset)
+	}
+	_, _ = fmt.Fprintln(w)
+}
+
+// writeJobRows prints the jobs of each workflow that has more than one.
+func (p *palette) writeJobRows(w io.Writer, findings []analyze.Finding) {
+	for _, f := range findings {
 		d, ok := f.Detail.(analyze.SummaryDetail)
-		if !ok {
+		// Workflows with ≤2 runs: don't expand job tree (stats are meaningless)
+		if !ok || len(d.Jobs) < 2 || d.Stats.TotalRuns <= 2 {
 			continue
 		}
-		// Workflows with ≤2 runs: don't expand job tree (stats are meaningless)
-		if len(d.Jobs) > 1 && d.Stats.TotalRuns > 2 {
-			multiJob = append(multiJob, indexedFinding{i, f})
-		} else {
-			singleJob = append(singleJob, indexedFinding{i, f})
-		}
-	}
-
-	firstIdx := 0
-	if len(multiJob) > 0 {
-		firstIdx = multiJob[0].idx
-	} else if len(singleJob) > 0 {
-		firstIdx = singleJob[0].idx
-	}
-
-	// Multi-job workflows: each gets its own tabwriter for the job tree.
-	for _, mf := range multiJob {
-		d, _ := mf.finding.Detail.(analyze.SummaryDetail)
-		marker := p.mostCITimeMarker(mf.idx, firstIdx, len(findings))
-		queueTag := p.fmtQueueTime(d.Queue)
-
-		_, _ = fmt.Fprintf(w, "%s%s%s  %d runs, median %s%s%s, p95 %s%s%s, total %s%s%s%s%s\n",
-			p.bold, d.Workflow, p.reset,
-			d.Stats.TotalRuns,
-			p.cyan, fmtDur(d.Stats.Median), p.reset,
-			p.cyan, fmtDur(d.Stats.P95), p.reset,
-			p.bold, fmtTotalTime(d.Stats.TotalTime), p.reset,
-			queueTag, marker)
-
+		_, _ = fmt.Fprintf(w, "%s%s%s\n", p.bold, d.Workflow, p.reset)
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for j, job := range d.Jobs {
 			prefix := "  |-"
@@ -204,39 +223,6 @@ func (p *palette) writeSummaryTable(w io.Writer, findings []analyze.Finding) {
 		_ = tw.Flush()
 		_, _ = fmt.Fprintln(w)
 	}
-
-	// Single-job workflows: aligned together in one tabwriter block.
-	if len(singleJob) > 0 {
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, sf := range singleJob {
-			d, _ := sf.finding.Detail.(analyze.SummaryDetail)
-			marker := p.mostCITimeMarker(sf.idx, firstIdx, len(findings))
-			queueTag := p.fmtQueueTime(d.Queue)
-
-			_, _ = fmt.Fprintf(tw, "%s%s%s\t%d runs\tmedian %s%s%s\tp95 %s%s%s\ttotal %s%s%s%s%s\n",
-				p.bold, d.Workflow, p.reset,
-				d.Stats.TotalRuns,
-				p.cyan, fmtDur(d.Stats.Median), p.reset,
-				p.cyan, fmtDur(d.Stats.P95), p.reset,
-				p.bold, fmtTotalTime(d.Stats.TotalTime), p.reset,
-				queueTag, marker)
-		}
-		_ = tw.Flush()
-		_, _ = fmt.Fprintln(w)
-	}
-
-}
-
-type indexedFinding struct {
-	idx     int
-	finding analyze.Finding
-}
-
-func (p *palette) mostCITimeMarker(idx, firstIdx, total int) string {
-	if idx == firstIdx && total > 1 {
-		return p.red + " << most CI time" + p.reset
-	}
-	return ""
 }
 
 func (p *palette) fmtQueueTime(q analyze.QueueStats) string {
