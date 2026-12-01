@@ -731,7 +731,10 @@ func queueTestResult(median, p95 time.Duration) *analyze.AnalysisResult {
 		}},
 		Overview: &analyze.Overview{
 			Weeks: 1, RunnerHoursPerWeek: 8,
-			Rows: []analyze.OverviewRow{{Workflow: "Deploy", RunsPerWeek: 50, Typical: dur(10 * time.Minute), Slow: dur(12 * time.Minute), RunnerHoursPerWeek: 8, PctOfJobTime: 100}},
+			Rows: []analyze.OverviewRow{{
+				Workflow: "Deploy", RunsPerWeek: 50, Typical: dur(10 * time.Minute), Slow: dur(12 * time.Minute), RunnerHoursPerWeek: 8, PctOfJobTime: 100,
+				Queue: &analyze.QueueStats{Median: dur(median), P95: dur(p95)},
+			}},
 		},
 		Meta: analyze.ResultMeta{TotalRuns: 50, TimeRange: [2]time.Time{time.Now(), time.Now()}},
 	}

@@ -293,57 +293,28 @@ func fmtNumber(v float64) string {
 	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
 }
 
-// queueByWorkflow is each workflow's queue time, for the overview rows that
-// stand for a whole workflow. Rows and summaries carry a name and no id, so
-// a name that two summaries or two such rows share gets none.
-func queueByWorkflow(o *analyze.Overview, summaries []analyze.Finding) map[string]analyze.QueueStats {
-	queues := make(map[string]analyze.QueueStats, len(summaries))
-	summarised := make(map[string]int, len(summaries))
-	for _, f := range summaries {
-		if d, ok := f.Detail.(analyze.SummaryDetail); ok {
-			summarised[d.Workflow]++
-			queues[d.Workflow] = d.Queue
-		}
-	}
-	rows := make(map[string]int, len(o.Rows))
-	for i := range o.Rows {
-		if o.Rows[i].JobGroup == "" {
-			rows[o.Rows[i].Workflow]++
-		}
-	}
-	for name := range queues {
-		if summarised[name] > 1 || rows[name] > 1 {
-			delete(queues, name)
-		}
-	}
-	return queues
-}
-
-// writeOverviewMD prints the overview as a markdown table. With queues, the
-// rows that stand for a whole workflow also say how long its runs waited.
-func writeOverviewMD(w io.Writer, o *analyze.Overview, queues map[string]analyze.QueueStats) {
+// writeOverviewMD prints the overview as a markdown table, with the queue
+// time of the rows that carry one when withQueue is set.
+func writeOverviewMD(w io.Writer, o *analyze.Overview, withQueue bool) {
 	_, _ = fmt.Fprintf(w, "## Where the time goes\n\n%s runner hours per week.", fmtNumber(o.RunnerHoursPerWeek))
 	if lost := overviewLost(o); lost != "" {
 		_, _ = fmt.Fprintf(w, " %s.", lost)
 	}
-	queueHeader, queueRule := "", ""
-	if queues != nil {
-		queueHeader, queueRule = " Queue |", "-------|"
+	queueHeader, queueRule, noQueue := "", "", ""
+	if withQueue {
+		queueHeader, queueRule, noQueue = " Queue |", "-------|", " - |"
 	}
 	_, _ = fmt.Fprintf(w, "\n\n| Workflow | Runs/week | Typical | Slow |%s Runner h/week | Share |\n", queueHeader)
 	_, _ = fmt.Fprintf(w, "|----------|-----------|---------|------|%s---------------|-------|\n", queueRule)
 	rows, rest := overviewShown(o)
 	for i := range rows {
-		queue := ""
-		if queues != nil {
-			queue = " - |"
-			if q := queues[rows[i].Workflow]; rows[i].JobGroup == "" && q.Median.Std() > 0 {
-				queue = " " + fmtDur(q.Median)
-				if notableQueue(&q) {
-					queue += fmt.Sprintf(" (p95 %s)", fmtDur(q.P95))
-				}
-				queue += " |"
+		queue := noQueue
+		if q := rows[i].Queue; withQueue && q != nil && q.Median.Std() > 0 {
+			queue = " " + fmtDur(q.Median)
+			if notableQueue(q) {
+				queue += fmt.Sprintf(" (p95 %s)", fmtDur(q.P95))
 			}
+			queue += " |"
 		}
 		_, _ = fmt.Fprintf(w, "| %s | %s | %s | %s |%s %s | %.0f%% |\n",
 			escMD(overviewLabel(&rows[i])), fmtNumber(rows[i].RunsPerWeek), fmtDur(rows[i].Typical), fmtDur(rows[i].Slow),
@@ -351,7 +322,7 @@ func writeOverviewMD(w io.Writer, o *analyze.Overview, queues map[string]analyze
 	}
 	if rest.Rows > 0 {
 		queue := ""
-		if queues != nil {
+		if withQueue {
 			queue = " |"
 		}
 		_, _ = fmt.Fprintf(w, "| %d more | | | |%s %s | %.0f%% |\n", rest.Rows, queue, fmtNumber(rest.RunnerHoursPerWeek), rest.PctOfJobTime)

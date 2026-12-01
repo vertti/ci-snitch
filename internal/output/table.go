@@ -44,7 +44,7 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
 	}
 	if result.Overview != nil {
-		p.writeOverview(w, result.Overview, queueByWorkflow(result.Overview, g.Summaries))
+		p.writeOverview(w, result.Overview)
 	}
 	p.writeJobRows(w, g.Summaries)
 
@@ -155,7 +155,7 @@ func (p *palette) writeTriageFailing(w io.Writer, failures []analyze.Finding) {
 
 // writeOverview prints where the job time goes: the largest rows, one line
 // for the rest, and what ran in runs that did not succeed.
-func (p *palette) writeOverview(w io.Writer, o *analyze.Overview, queues map[string]analyze.QueueStats) {
+func (p *palette) writeOverview(w io.Writer, o *analyze.Overview) {
 	_, _ = fmt.Fprintf(w, "%s── Where the time goes: %s runner hours per week ──%s\n", p.dim, fmtNumber(o.RunnerHoursPerWeek), p.reset)
 	rows, rest := overviewShown(o)
 	table := [][]string{{"", "RUNS/WEEK", "TYPICAL", "SLOW", "RUNNER H/WEEK", "SHARE"}}
@@ -166,8 +166,8 @@ func (p *palette) writeOverview(w io.Writer, o *analyze.Overview, queues map[str
 			fmtNumber(rows[i].RunnerHoursPerWeek), fmt.Sprintf("%.0f%%", rows[i].PctOfJobTime),
 		})
 		tag := ""
-		if rows[i].JobGroup == "" {
-			tag = p.fmtQueueTime(queues[rows[i].Workflow])
+		if rows[i].Queue != nil {
+			tag = p.fmtQueueTime(*rows[i].Queue)
 		}
 		tags = append(tags, tag)
 	}

@@ -28,7 +28,7 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 	g := groupByType(result.Findings)
 
 	if result.Overview != nil {
-		writeOverviewMD(w, result.Overview, nil)
+		writeOverviewMD(w, result.Overview, false)
 	}
 	mdWriteSummaries(w, g.Summaries)
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)

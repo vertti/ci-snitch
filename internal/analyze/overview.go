@@ -33,6 +33,9 @@ type OverviewRow struct {
 	Slow               Duration `json:"slow"`
 	RunnerHoursPerWeek float64  `json:"runner_hours_per_week"`
 	PctOfJobTime       float64  `json:"pct_of_job_time"`
+	// Queue is how long the workflow's successful first attempts waited for
+	// their first job. Rows that stand for a job group have none.
+	Queue *QueueStats `json:"queue,omitempty"`
 }
 
 // OverviewShare is a part of the job time that is not a row of its own.
@@ -108,7 +111,7 @@ func BuildOverview(successful, all []model.RunDetail, workflowNames map[int64]st
 			rows[key] = group
 		}
 	}
-	wallClock := overviewWallClock(successful, split, inWindow)
+	wallClock, waits := overviewWallClock(successful, split, inWindow)
 
 	o := &Overview{Weeks: weeks, RunnerHoursPerWeek: sums.total.Hours() / weeks, Cancelled: share(sums.cancelled), Failed: share(sums.failed)}
 	var folded time.Duration
@@ -127,11 +130,17 @@ func BuildOverview(successful, all []model.RunDetail, workflowNames map[int64]st
 		durations := wallClock[key]
 		slices.Sort(durations)
 		s := share(row.jobTime)
+		var queue *QueueStats
+		if waited := waits[key]; len(waited) > 0 {
+			slices.Sort(waited)
+			queue = &QueueStats{Median: Duration(percentile(waited, 50)), P95: Duration(percentile(waited, 95))}
+		}
 		o.Rows = append(o.Rows, OverviewRow{
 			Workflow: overviewWorkflowName(workflowNames, key.workflowID), JobGroup: key.jobGroup,
 			RunsPerWeek: float64(row.runs) / weeks,
 			Typical:     Duration(percentile(durations, 50)), Slow: Duration(percentile(durations, 95)),
 			RunnerHoursPerWeek: s.RunnerHoursPerWeek, PctOfJobTime: s.PctOfJobTime,
+			Queue: queue,
 		})
 	}
 	if o.Other != nil {
@@ -228,18 +237,24 @@ func groupSpans(jobs []model.Job) map[string]groupSpan {
 
 // overviewWallClock collects, per row, the wall-clock of each successful run:
 // the run's own for a workflow, first job start to last job end for a job
-// group of a split workflow.
-func overviewWallClock(successful []model.RunDetail, split map[int64]bool, inWindow func(*model.WorkflowRun) bool) map[overviewKey][]time.Duration {
-	wallClock := make(map[overviewKey][]time.Duration)
+// group of a split workflow. For whole workflows it also collects how long
+// each first attempt waited for its first job; on a re-run created_at stays
+// at the first attempt, so its wait would measure something else.
+func overviewWallClock(successful []model.RunDetail, split map[int64]bool, inWindow func(*model.WorkflowRun) bool) (wallClock, waits map[overviewKey][]time.Duration) {
+	wallClock = make(map[overviewKey][]time.Duration)
+	waits = make(map[overviewKey][]time.Duration)
 	for i := range successful {
 		run := &successful[i].Run
 		if run.Conclusion != conclusionSuccess || !inWindow(run) {
 			continue
 		}
 		if !split[run.WorkflowID] {
+			key := overviewKey{workflowID: run.WorkflowID}
 			if d := successful[i].Duration(); d > 0 {
-				key := overviewKey{workflowID: run.WorkflowID}
 				wallClock[key] = append(wallClock[key], d)
+			}
+			if wait, ok := queueTime(&successful[i]); ok && run.RunAttempt <= 1 {
+				waits[key] = append(waits[key], wait)
 			}
 			continue
 		}
@@ -250,5 +265,5 @@ func overviewWallClock(successful []model.RunDetail, split map[int64]bool, inWin
 			}
 		}
 	}
-	return wallClock
+	return wallClock, waits
 }

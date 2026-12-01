@@ -21,7 +21,8 @@ func overviewResult() *analyze.AnalysisResult {
 		Weeks: 4, RunnerHoursPerWeek: 200,
 		Rows: []analyze.OverviewRow{
 			{Workflow: "CI", JobGroup: "build", RunsPerWeek: 210.5, Typical: dur(5 * time.Minute), Slow: dur(9 * time.Minute), RunnerHoursPerWeek: 80, PctOfJobTime: 40},
-			{Workflow: "Deploy", RunsPerWeek: 12, Typical: dur(31 * time.Minute), Slow: dur(57 * time.Minute), RunnerHoursPerWeek: 50, PctOfJobTime: 25},
+			{Workflow: "Deploy", RunsPerWeek: 12, Typical: dur(31 * time.Minute), Slow: dur(57 * time.Minute), RunnerHoursPerWeek: 50, PctOfJobTime: 25,
+				Queue: &analyze.QueueStats{Median: dur(2 * time.Minute), P95: dur(6 * time.Minute)}},
 		},
 		Other:     &analyze.OverviewShare{Rows: 3, RunnerHoursPerWeek: 2, PctOfJobTime: 1},
 		Cancelled: analyze.OverviewShare{RunnerHoursPerWeek: 14, PctOfJobTime: 7},
@@ -40,7 +41,6 @@ func overviewResult() *analyze.AnalysisResult {
 			Detail: analyze.SummaryDetail{
 				Workflow: "Deploy",
 				Stats:    analyze.SummaryStats{TotalRuns: 48, Median: dur(31 * time.Minute), P95: dur(57 * time.Minute)},
-				Queue:    analyze.QueueStats{Median: dur(2 * time.Minute), P95: dur(6 * time.Minute)},
 				Jobs: []analyze.JobSummary{
 					{Name: "plan", Stats: analyze.SummaryStats{TotalRuns: 48, Median: dur(10 * time.Minute), P95: dur(12 * time.Minute)}},
 					{Name: "apply", Stats: analyze.SummaryStats{TotalRuns: 48, Median: dur(20 * time.Minute), P95: dur(40 * time.Minute)}},
@@ -143,34 +143,7 @@ func TestOverview_TablePrintsItWhenNoRunSucceeded(t *testing.T) {
 	assert.NotContains(t, buf.String(), "No findings")
 }
 
-func TestOverview_NoQueueOnWorkflowsThatShareAName(t *testing.T) {
-	summary := func(runs int, queue time.Duration) analyze.Finding {
-		return analyze.Finding{Type: analyze.TypeSummary, Detail: analyze.SummaryDetail{
-			Workflow: "CI", Stats: analyze.SummaryStats{TotalRuns: runs},
-			Queue: analyze.QueueStats{Median: dur(queue), P95: dur(queue)},
-		}}
-	}
-	result := &analyze.AnalysisResult{
-		Findings: []analyze.Finding{summary(6, 5*time.Minute), summary(3, 2*time.Minute)},
-		Overview: &analyze.Overview{
-			Weeks: 1, RunnerHoursPerWeek: 1,
-			Rows: []analyze.OverviewRow{
-				{Workflow: "CI", RunsPerWeek: 3, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
-				{Workflow: "CI", RunsPerWeek: 6, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
-			},
-		},
-	}
-	pal := plainPalette()
-	for name, formatter := range map[string]Formatter{"table": TableFormatter{pal: &pal}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")}} {
-		var buf bytes.Buffer
-		require.NoError(t, formatter.Format(&buf, result), name)
-		_, section, _ := strings.Cut(buf.String(), "Where the time goes")
-		assert.NotContains(t, section, "2m", name)
-		assert.NotContains(t, section, "5m", name)
-	}
-}
-
-func TestOverview_NoQueueWhenTwoRowsShareANameAndOnlyOneWorkflowHasASummary(t *testing.T) {
+func TestOverview_QueueComesFromTheRowNotFromASummaryWithTheSameName(t *testing.T) {
 	result := &analyze.AnalysisResult{
 		Findings: []analyze.Finding{{Type: analyze.TypeSummary, Detail: analyze.SummaryDetail{
 			Workflow: "CI", Stats: analyze.SummaryStats{TotalRuns: 3},
@@ -178,10 +151,8 @@ func TestOverview_NoQueueWhenTwoRowsShareANameAndOnlyOneWorkflowHasASummary(t *t
 		}}},
 		Overview: &analyze.Overview{
 			Weeks: 1, RunnerHoursPerWeek: 1,
-			Rows: []analyze.OverviewRow{
-				{Workflow: "CI", RunsPerWeek: 3, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
-				{Workflow: "CI", RunsPerWeek: 6, RunnerHoursPerWeek: 0.5, PctOfJobTime: 50},
-			},
+			Rows:  []analyze.OverviewRow{{Workflow: "CI", RunsPerWeek: 6, RunnerHoursPerWeek: 1, PctOfJobTime: 99}},
+			Other: &analyze.OverviewShare{Rows: 1, RunnerHoursPerWeek: 0.01, PctOfJobTime: 1},
 		},
 	}
 	pal := plainPalette()
@@ -189,6 +160,6 @@ func TestOverview_NoQueueWhenTwoRowsShareANameAndOnlyOneWorkflowHasASummary(t *t
 		var buf bytes.Buffer
 		require.NoError(t, formatter.Format(&buf, result), name)
 		_, section, _ := strings.Cut(buf.String(), "Where the time goes")
-		assert.NotContains(t, section, "2m", name)
+		assert.NotContains(t, section, "2m", name, "the summary belongs to a namesake that is folded into the rest")
 	}
 }
