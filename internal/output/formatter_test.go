@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1122,4 +1124,40 @@ func TestHiddenStepJobs_OneJobIsSingular(t *testing.T) {
 		require.NoError(t, formatter.Format(&buf, result), name)
 		assert.Contains(t, buf.String(), "1 more job hidden", name)
 	}
+}
+
+func TestTableFormatter_ColoredChangePointHeaderLinesUpWithItsRows(t *testing.T) {
+	result := &analyze.AnalysisResult{Findings: []analyze.Finding{{
+		Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
+		Detail: analyze.ChangePointDetail{
+			WorkflowName: "CI", JobName: "long job name", Direction: analyze.DirectionSlowdown, Category: analyze.CategoryRegression,
+			PctChange: 100, BeforeMean: dur(time.Minute), AfterMean: dur(2 * time.Minute), CommitSHA: "aabbccdd11223344",
+			Date: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Persistence: analyze.PersistencePersistent, PostChangeRuns: 20,
+		},
+	}}}
+	pal := colorPalette()
+	var buf bytes.Buffer
+	require.NoError(t, TableFormatter{pal: &pal}.Format(&buf, result))
+
+	visible := regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(buf.String(), "")
+	var header, row string
+	for line := range strings.SplitSeq(visible, "\n") {
+		switch {
+		case strings.Contains(line, "DIR") && strings.Contains(line, "STATUS"):
+			header = line
+		case strings.Contains(line, "CI / long job name"):
+			row = line
+		}
+	}
+	require.NotEmpty(t, header)
+	require.NotEmpty(t, row)
+	column := func(line, text string) int {
+		before, _, found := strings.Cut(line, text)
+		require.True(t, found, "%q in %q", text, line)
+		return utf8.RuneCountInString(before)
+	}
+	assert.Equal(t, column(row, "CI / long job name"), column(header, "JOB"))
+	assert.Equal(t, column(row, "+100%"), column(header, "CHANGE"))
+	assert.Equal(t, column(row, "aabbccd"), column(header, "COMMIT"))
+	assert.Equal(t, column(row, "✓"), column(header, "STATUS"))
 }
