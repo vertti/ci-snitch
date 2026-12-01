@@ -78,23 +78,27 @@ const (
 
 // Analyze implements Analyzer.
 func (c ChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Finding, error) {
-	if len(ac.Details) < minRunsForChangePoint {
+	// With a lead, the series start before the window; without one they are
+	// the shared chronological series (see AnalysisContext.JobSeries).
+	full := ac
+	if len(ac.Lead.Details) > 0 {
+		full = &AnalysisContext{Details: slices.Concat(ac.Lead.Details, ac.Details)}
+	}
+	if len(full.Details) < minRunsForChangePoint {
 		return nil, nil
 	}
 
 	var findings []Finding
 
-	// Per-(workflow, job) change-point detection over the shared
-	// chronological series (see AnalysisContext.JobSeries).
-	series := ac.JobSeries()
+	series := full.JobSeries()
 	for _, jk := range sortedJobKeys(series) {
 		js := series[jk]
 		runs := make([]*model.WorkflowRun, len(js.Refs))
 		for i, ref := range js.Refs {
-			runs[i] = &ac.Details[ref.DetailIdx].Run
+			runs[i] = &full.Details[ref.DetailIdx].Run
 		}
 		findings = append(findings, c.detect(TypeChangepoint, ac.WorkflowName(jk.WorkflowID),
-			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs})...)
+			&changeSeries{workflowID: jk.WorkflowID, job: jk.Job, durations: js.Durations, runs: runs, since: ac.Lead.Since})...)
 	}
 
 	return findings, nil
@@ -107,6 +111,9 @@ type changeSeries struct {
 	job, step  string
 	durations  []float64 // seconds
 	runs       []*model.WorkflowRun
+	// since is where the window starts; a change point before it is found,
+	// so the levels of later ones are right, and not reported.
+	since time.Time
 }
 
 func (s *changeSeries) title(direction string) string {
@@ -135,6 +142,9 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 	for cpIdx, cp := range cps {
 		// The run where the change surfaced, for commit/date context
 		run := s.runs[cp.Index]
+		if run.CreatedAt.Before(s.since) {
+			continue
+		}
 
 		// Both segments are bounded by the neighboring change points:
 		// comparing the full prefix/suffix would mix levels from other

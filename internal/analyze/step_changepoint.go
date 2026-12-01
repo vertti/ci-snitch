@@ -23,7 +23,7 @@ type stepKey struct {
 
 // Analyze implements Analyzer.
 func (StepChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) ([]Finding, error) {
-	series := stepSeries(ac.AllDetails)
+	series := stepSeries(slices.Concat(ac.Lead.AllDetails, ac.AllDetails))
 	keys := make([]stepKey, 0, len(series))
 	for k := range series {
 		keys = append(keys, k)
@@ -34,6 +34,7 @@ func (StepChangePointAnalyzer) Analyze(_ context.Context, ac *AnalysisContext) (
 
 	var findings []Finding
 	for _, k := range keys {
+		series[k].since = ac.Lead.Since
 		findings = append(findings, ChangePointAnalyzer{notableOnly: true}.detect(TypeStepChangepoint, ac.WorkflowName(k.workflowID), series[k])...)
 	}
 	return findings, nil
