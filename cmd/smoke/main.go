@@ -77,7 +77,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("fetch runs before the window: %w", err)
 	}
-	day, _ := time.Parse("2006-01-02", since.Format("2006-01-02"))
+	day := since.UTC().Truncate(24 * time.Hour)
 	for i := range earlier {
 		if !earlier[i].CreatedAt.Before(day) {
 			return fmt.Errorf("run %d was created %s, not before %s", earlier[i].ID, earlier[i].CreatedAt, day)
