@@ -188,3 +188,35 @@ func TestJobGroup(t *testing.T) {
 		assert.Equal(t, want, jobGroup(name), name)
 	}
 }
+
+func TestBuildOverview_CountsOnlyRunsCreatedInsideTheWindow(t *testing.T) {
+	end := overviewStart.AddDate(0, 0, 7)
+	late := overviewRun(1, "failure", 7, overviewJob{"build", 0, time.Hour})
+	late.Run.CreatedAt = end.Add(time.Second)
+	early := overviewRun(1, "success", 0, overviewJob{"build", 0, 3 * time.Hour})
+	early.Run.CreatedAt = overviewStart.Add(-time.Second)
+	all := []model.RunDetail{early, overviewRun(1, "success", 0, overviewJob{"build", 0, time.Hour}), late}
+
+	o := BuildOverview(all, all, nil, overviewStart, end)
+
+	require.Len(t, o.Rows, 1)
+	assert.InDelta(t, 1.0, o.Rows[0].RunsPerWeek, 0.001)
+	assert.InDelta(t, 1.0, o.RunnerHoursPerWeek, 0.001)
+	assert.Zero(t, o.Failed.RunnerHoursPerWeek)
+	assert.Equal(t, Duration(time.Hour), o.Rows[0].Typical)
+}
+
+func TestBuildOverview_WorkflowsWithOneNameAndEqualHoursKeepTheirOrder(t *testing.T) {
+	all := []model.RunDetail{
+		overviewRun(1, "success", 0, overviewJob{"build", 0, time.Hour}),
+		overviewRun(2, "success", 1, overviewJob{"build", 0, 30 * time.Minute}),
+		overviewRun(2, "success", 2, overviewJob{"build", 0, 30 * time.Minute}),
+	}
+	names := map[int64]string{1: "CI", 2: "CI"}
+
+	for range 50 {
+		o := BuildOverview(all, all, names, overviewStart, overviewStart.AddDate(0, 0, 7))
+		require.Len(t, o.Rows, 2)
+		require.InDelta(t, 1.0, o.Rows[0].RunsPerWeek, 0.001, "the workflow with the lower id comes first")
+	}
+}

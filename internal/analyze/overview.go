@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -69,76 +70,53 @@ type overviewTotals struct {
 }
 
 // BuildOverview ranks workflows by job time over every run in all that
-// executed, as rates over the window from since to until. The wall-clock of
-// a row comes from the successful runs among successful.
+// executed and was created from since up to until, as rates over that
+// window. The wall-clock of a row comes from the successful runs among
+// successful. A zero since stands for the earliest run.
 func BuildOverview(successful, all []model.RunDetail, workflowNames map[int64]string, since, until time.Time) *Overview {
-	workflows := make(map[int64]*overviewTotals)
-	groups := make(map[overviewKey]*overviewTotals)
-	var total, cancelled, failed time.Duration
-	for i := range all {
-		run := &all[i].Run
-		if run.Conclusion == conclusionSkipped {
-			continue
-		}
-		if since.IsZero() || run.CreatedAt.Before(since) {
-			since = run.CreatedAt
-		}
-		workflow := workflows[run.WorkflowID]
-		if workflow == nil {
-			workflow = &overviewTotals{}
-			workflows[run.WorkflowID] = workflow
-		}
-		workflow.runs++
-		var runTime time.Duration
-		for name, span := range groupSpans(all[i].Jobs) {
-			key := overviewKey{run.WorkflowID, name}
-			group := groups[key]
-			if group == nil {
-				group = &overviewTotals{}
-				groups[key] = group
+	if since.IsZero() {
+		for i := range all {
+			if created := all[i].Run.CreatedAt; since.IsZero() || created.Before(since) {
+				since = created
 			}
-			group.runs++
-			group.jobTime += span.jobTime
-			runTime += span.jobTime
-		}
-		workflow.jobTime += runTime
-		total += runTime
-		switch run.Conclusion {
-		case conclusionSuccess, "neutral":
-		case "cancelled":
-			cancelled += runTime
-		default:
-			failed += runTime
 		}
 	}
+	inWindow := func(run *model.WorkflowRun) bool {
+		return !run.CreatedAt.Before(since) && run.CreatedAt.Before(until)
+	}
+
+	sums := sumJobTime(all, inWindow)
 	weeks := until.Sub(since).Hours() / (7 * 24)
-	if total == 0 || weeks <= 0 {
+	if sums.total == 0 || weeks <= 0 {
 		return nil
 	}
 	share := func(d time.Duration) OverviewShare {
-		return OverviewShare{RunnerHoursPerWeek: d.Hours() / weeks, PctOfJobTime: 100 * float64(d) / float64(total)}
+		return OverviewShare{RunnerHoursPerWeek: d.Hours() / weeks, PctOfJobTime: 100 * float64(d) / float64(sums.total)}
 	}
 
 	rows := make(map[overviewKey]*overviewTotals)
 	split := make(map[int64]bool)
-	for id, workflow := range workflows {
-		if float64(workflow.jobTime) > overviewSplitShare*float64(total) {
+	for id, workflow := range sums.workflows {
+		if float64(workflow.jobTime) > overviewSplitShare*float64(sums.total) {
 			split[id] = true
 			continue
 		}
 		rows[overviewKey{workflowID: id}] = workflow
 	}
-	for key, group := range groups {
+	for key, group := range sums.groups {
 		if split[key.workflowID] {
 			rows[key] = group
 		}
 	}
-	wallClock := overviewWallClock(successful, split)
+	wallClock := overviewWallClock(successful, split, inWindow)
 
-	o := &Overview{Weeks: weeks, RunnerHoursPerWeek: total.Hours() / weeks, Cancelled: share(cancelled), Failed: share(failed)}
+	o := &Overview{Weeks: weeks, RunnerHoursPerWeek: sums.total.Hours() / weeks, Cancelled: share(sums.cancelled), Failed: share(sums.failed)}
 	var folded time.Duration
-	for key, row := range rows {
-		if float64(row.jobTime) < overviewFoldShare*float64(total) {
+	for _, key := range slices.SortedFunc(maps.Keys(rows), func(a, b overviewKey) int {
+		return cmp.Or(cmp.Compare(a.workflowID, b.workflowID), cmp.Compare(a.jobGroup, b.jobGroup))
+	}) {
+		row := rows[key]
+		if float64(row.jobTime) < overviewFoldShare*float64(sums.total) {
 			if o.Other == nil {
 				o.Other = &OverviewShare{}
 			}
@@ -160,11 +138,58 @@ func BuildOverview(successful, all []model.RunDetail, workflowNames map[int64]st
 		s := share(folded)
 		o.Other.RunnerHoursPerWeek, o.Other.PctOfJobTime = s.RunnerHoursPerWeek, s.PctOfJobTime
 	}
-	slices.SortFunc(o.Rows, func(a, b OverviewRow) int {
+	// Stable, so rows that tie on all three keep the order of their workflow ids.
+	slices.SortStableFunc(o.Rows, func(a, b OverviewRow) int {
 		return cmp.Or(cmp.Compare(b.RunnerHoursPerWeek, a.RunnerHoursPerWeek),
 			cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.JobGroup, b.JobGroup))
 	})
 	return o
+}
+
+type overviewSums struct {
+	workflows                map[int64]*overviewTotals
+	groups                   map[overviewKey]*overviewTotals
+	total, cancelled, failed time.Duration
+}
+
+// sumJobTime adds up the runs that executed inside the window, per workflow
+// and per job group.
+func sumJobTime(all []model.RunDetail, inWindow func(*model.WorkflowRun) bool) overviewSums {
+	sums := overviewSums{workflows: make(map[int64]*overviewTotals), groups: make(map[overviewKey]*overviewTotals)}
+	for i := range all {
+		run := &all[i].Run
+		if run.Conclusion == conclusionSkipped || !inWindow(run) {
+			continue
+		}
+		workflow := sums.workflows[run.WorkflowID]
+		if workflow == nil {
+			workflow = &overviewTotals{}
+			sums.workflows[run.WorkflowID] = workflow
+		}
+		workflow.runs++
+		var runTime time.Duration
+		for name, span := range groupSpans(all[i].Jobs) {
+			key := overviewKey{run.WorkflowID, name}
+			group := sums.groups[key]
+			if group == nil {
+				group = &overviewTotals{}
+				sums.groups[key] = group
+			}
+			group.runs++
+			group.jobTime += span.jobTime
+			runTime += span.jobTime
+		}
+		workflow.jobTime += runTime
+		sums.total += runTime
+		switch run.Conclusion {
+		case conclusionSuccess, "neutral":
+		case "cancelled":
+			sums.cancelled += runTime
+		default:
+			sums.failed += runTime
+		}
+	}
+	return sums
 }
 
 func overviewWorkflowName(names map[int64]string, id int64) string {
@@ -204,11 +229,11 @@ func groupSpans(jobs []model.Job) map[string]groupSpan {
 // overviewWallClock collects, per row, the wall-clock of each successful run:
 // the run's own for a workflow, first job start to last job end for a job
 // group of a split workflow.
-func overviewWallClock(successful []model.RunDetail, split map[int64]bool) map[overviewKey][]time.Duration {
+func overviewWallClock(successful []model.RunDetail, split map[int64]bool, inWindow func(*model.WorkflowRun) bool) map[overviewKey][]time.Duration {
 	wallClock := make(map[overviewKey][]time.Duration)
 	for i := range successful {
 		run := &successful[i].Run
-		if run.Conclusion != conclusionSuccess {
+		if run.Conclusion != conclusionSuccess || !inWindow(run) {
 			continue
 		}
 		if !split[run.WorkflowID] {
