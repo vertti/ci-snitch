@@ -53,10 +53,13 @@ type FailureDetail struct {
 	ByConclusion      map[string]int `json:"by_conclusion"`
 	ByCategory        map[string]int `json:"by_category,omitempty"`
 	FailingSteps      []FailingStep  `json:"failing_steps,omitempty"`
-	RetriedRuns       int            `json:"retried_runs"`
-	PassedOnRetry     int            `json:"passed_on_retry"`
-	ExtraAttempts     int            `json:"extra_attempts"`
-	RerunRate         float64        `json:"rerun_rate"`
+	// LaterFailingSteps are the steps that failed in jobs started after another
+	// failed job of their run had finished. FailingSteps leaves those jobs out.
+	LaterFailingSteps []FailingStep `json:"later_failing_steps,omitempty"`
+	RetriedRuns       int           `json:"retried_runs"`
+	PassedOnRetry     int           `json:"passed_on_retry"`
+	ExtraAttempts     int           `json:"extra_attempts"`
+	RerunRate         float64       `json:"rerun_rate"`
 }
 
 const (
@@ -96,6 +99,7 @@ type workflowFailureStat struct {
 	recentFailures int
 	byConclusion   map[string]int
 	failingSteps   map[failureStepKey]int
+	laterSteps     map[failureStepKey]int
 }
 
 // Analyze implements Analyzer.
@@ -162,6 +166,7 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 			wfStats[wfID] = &workflowFailureStat{
 				byConclusion: make(map[string]int),
 				failingSteps: make(map[failureStepKey]int),
+				laterSteps:   make(map[failureStepKey]int),
 			}
 		}
 		s := wfStats[wfID]
@@ -186,9 +191,13 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 				if details[i].Jobs[j].Conclusion != conclusionFailure {
 					continue
 				}
+				counts := s.failingSteps
+				if startedAfterAnotherFailure(details[i].Jobs, j) {
+					counts = s.laterSteps
+				}
 				for st := range details[i].Jobs[j].Steps {
 					if details[i].Jobs[j].Steps[st].Conclusion == conclusionFailure {
-						s.failingSteps[failureStepKey{details[i].Jobs[j].Name, details[i].Jobs[j].Steps[st].Name}]++
+						counts[failureStepKey{details[i].Jobs[j].Name, details[i].Jobs[j].Steps[st].Name}]++
 						break
 					}
 				}
@@ -212,6 +221,30 @@ func neverRan(d *model.RunDetail) bool {
 	return false
 }
 
+// startedAfterAnotherFailure reports whether a failed job of the run that
+// started before job j had finished by the time j started.
+func startedAfterAnotherFailure(jobs []model.Job, j int) bool {
+	for k := range jobs {
+		if jobs[k].Conclusion == conclusionFailure && jobs[k].StartedAt.Before(jobs[j].StartedAt) &&
+			!jobs[k].CompletedAt.IsZero() && !jobs[k].CompletedAt.After(jobs[j].StartedAt) {
+			return true
+		}
+	}
+	return false
+}
+
+// rankedSteps lists the counted steps, the most frequent first.
+func rankedSteps(counts map[failureStepKey]int) []FailingStep {
+	var steps []FailingStep
+	for k, count := range counts {
+		steps = append(steps, FailingStep{JobName: k.job, StepName: k.step, Count: count, Category: categorizeStep(k.step)})
+	}
+	slices.SortFunc(steps, func(a, b FailingStep) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.JobName, b.JobName), cmp.Compare(a.StepName, b.StepName))
+	})
+	return steps
+}
+
 func buildFailureFinding(ac *AnalysisContext, wfID int64, s *workflowFailureStat) Finding {
 	wfName := ac.WorkflowName(wfID)
 	failRate := float64(s.failures) / float64(s.total)
@@ -225,21 +258,11 @@ func buildFailureFinding(ac *AnalysisContext, wfID int64, s *workflowFailureStat
 		severity = SeverityWarning
 	}
 
-	var failingSteps []FailingStep
+	failingSteps := rankedSteps(s.failingSteps)
 	byCategory := make(map[string]int)
-	for k, count := range s.failingSteps {
-		cat := categorizeStep(k.step)
-		failingSteps = append(failingSteps, FailingStep{
-			JobName:  k.job,
-			StepName: k.step,
-			Count:    count,
-			Category: cat,
-		})
-		byCategory[cat] += count
+	for _, step := range failingSteps {
+		byCategory[step.Category] += step.Count
 	}
-	slices.SortFunc(failingSteps, func(a, b FailingStep) int {
-		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.JobName, b.JobName), cmp.Compare(a.StepName, b.StepName))
-	})
 
 	rerun := ac.RerunStats[wfID]
 	kind := FailureKindUnknown
@@ -287,6 +310,7 @@ func buildFailureFinding(ac *AnalysisContext, wfID int64, s *workflowFailureStat
 		ByConclusion:      s.byConclusion,
 		ByCategory:        byCategory,
 		FailingSteps:      failingSteps,
+		LaterFailingSteps: rankedSteps(s.laterSteps),
 		RetriedRuns:       rerun.RetriedRuns,
 		PassedOnRetry:     rerun.PassedOnRetry,
 		ExtraAttempts:     rerun.ExtraAttempts,
