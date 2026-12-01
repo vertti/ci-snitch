@@ -21,11 +21,6 @@
 |----------|------|----------|------|-------|
 | CI | 15% | 15/100 |  |  |
 
-## Cost (1 workflows)
-| Workflow | Billable mins | Mins/day | Runs |
-|----------|---------------|----------|------|
-| CI | 500 | 50 | 50 |
-
 ## Pipeline Structure
 **CI** — 60% parallel, wall-clock 20m, total job time 35m
 

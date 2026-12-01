@@ -18,9 +18,6 @@ const (
 	// failures is reported as the dominant cause rather than "spread across
 	// N steps".
 	dominantStepShare = 0.6
-	// minCostPriorityScore: a workflow below this priority score is not
-	// worth a cost callout.
-	minCostPriorityScore = 50
 )
 
 // wfJobKey scopes job lookups to their workflow — job names collide across

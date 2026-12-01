@@ -20,11 +20,6 @@ CI  50 runs, median 5m, p95 7m, total 4h10m
     |- build-stage  8m  40%
     `- deploy-stage  12m  60% << waits (~8m/run if parallel) << critical path
 
-── CI Cost (1 workflows) ──
-  CI       500 mins  (50/day)  50 runs
-    build  300 mins
-    test   200 mins
-
 ── Failure Rates (1) ──
   CI  15%  (15/100 runs)  cancelled: 5, failure: 10, retried: 3 (0 then passed, +4 attempts)
 
