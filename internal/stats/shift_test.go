@@ -108,6 +108,22 @@ func TestDetectShifts_FindsAJumpOnTopOfASteadyDrift(t *testing.T) {
 	}
 }
 
+func TestDetectShifts_OneRepeatedValueDoesNotHideOrMoveAJumpOnADrift(t *testing.T) {
+	for _, c := range []struct{ jumpAt, repeatAt int }{{140, 116}, {120, 96}, {120, 121}, {60, 58}} {
+		data := make([]float64, 160)
+		for i := range data {
+			data[i] = float64(1000 + i)
+			if i >= c.jumpAt {
+				data[i] += 1000
+			}
+		}
+		data[c.repeatAt] = data[c.repeatAt-1]
+
+		assert.Contains(t, DetectShifts(data, 5), ChangePoint{Index: c.jumpAt, Direction: "slowdown"},
+			"jump at %d, run %d repeats the one before it", c.jumpAt, c.repeatAt)
+	}
+}
+
 func TestDetectShifts_FindsAShiftInValuesThatRepeat(t *testing.T) {
 	assert.Equal(t, []ChangePoint{{Index: 8, Direction: "slowdown"}},
 		DetectShifts(slices.Concat(slices.Repeat([]float64{100}, 8), slices.Repeat([]float64{200}, 8)), 5))

@@ -22,29 +22,31 @@ const (
 
 // DetectShifts returns the runs at which the level of the series shifts.
 // Each run is judged from at most shiftWindow runs before and after it, so
-// runs further away do not move the result: a shift is where the rank-sum z
-// of the two sides reaches shiftCritical and is the largest within
-// shiftWindow/2 runs. minSegment is the fewest runs on either side.
-//
-// ponytail: a level that lasts under shiftWindow runs and then goes back has
-// nearly the same z over shiftWindow minus its length runs before it, so in
-// a noisy series it can be dated that many runs early. Ranking candidates by
-// a second, shorter window would date it.
+// runs further away do not move the result. A run qualifies when the
+// rank-sum z of the two sides reaches shiftCritical. The rank sum says that
+// the level moved, not by how much, and a steadily rising stretch gives
+// every run the same z; so of the qualifying runs within shiftWindow/2 of
+// each other the shift is the one where splitting gains the most, over the
+// shiftWindow runs either side plus the minSegment runs either side. The
+// wide split sizes the shift. The narrow one dates a level that ends within
+// shiftWindow runs: every wide window that holds the whole level scores the
+// same. minSegment is also the fewest runs on either side.
 func DetectShifts(data []float64, minSegment int) []ChangePoint {
 	n := len(data)
 	if n < 2*minSegment {
 		return nil
 	}
 	z := make([]float64, n)
-	step := make([]float64, n)
+	gain := make([]float64, n)
 	for i := minSegment; i <= n-minSegment; i++ {
-		z[i] = rankSumZ(data[max(0, i-shiftWindow):min(n, i+shiftWindow)], i-max(0, i-shiftWindow))
-		step[i] = math.Abs(Mean(data[i:i+minSegment]) - Mean(data[i-minSegment:i]))
+		lo, hi := max(0, i-shiftWindow), min(n, i+shiftWindow)
+		z[i] = rankSumZ(data[lo:hi], i-lo)
+		gain[i] = splitGain(data[lo:i], data[i:hi]) + splitGain(data[i-minSegment:i], data[i:i+minSegment])
 	}
 
 	var points []ChangePoint
 	for i := minSegment; i <= n-minSegment; i++ {
-		if math.Abs(z[i]) < shiftCritical || !largestNearby(z, step, i, minSegment) {
+		if math.Abs(z[i]) < shiftCritical || !largestNearby(z, gain, i, minSegment) {
 			continue
 		}
 		direction := "slowdown"
@@ -54,6 +56,37 @@ func DetectShifts(data []float64, minSegment int) []ChangePoint {
 		points = append(points, ChangePoint{Index: i, Direction: direction})
 	}
 	return points
+}
+
+// splitGain is how much closer the runs sit to the median of their own side
+// than to the median of both sides together. It grows with the size of the
+// shift, drops with every run on the wrong side of the split, and one
+// extreme run adds about the same to both terms.
+func splitGain(before, after []float64) float64 {
+	return absDeviation(slices.Concat(before, after)) - absDeviation(before) - absDeviation(after)
+}
+
+func absDeviation(values []float64) float64 {
+	median := Median(values)
+	sum := 0.0
+	for _, v := range values {
+		sum += math.Abs(v - median)
+	}
+	return sum
+}
+
+// largestNearby reports whether no qualifying run within shiftWindow/2 of i
+// has a larger gain; of equal ones the earliest wins.
+func largestNearby(z, gain []float64, i, minSegment int) bool {
+	for j := max(minSegment, i-shiftWindow/2); j <= min(len(gain)-minSegment, i+shiftWindow/2); j++ {
+		if math.Abs(z[j]) < shiftCritical {
+			continue
+		}
+		if gain[j] > gain[i] || (gain[j] == gain[i] && j < i) {
+			return false
+		}
+	}
+	return true
 }
 
 // rankSumZ is how far the values after the first n1 sit above the first n1,
@@ -81,22 +114,4 @@ func rankSumZ(values []float64, n1 int) float64 {
 		return 0
 	}
 	return (sum - n2*(n+1)/2) / math.Sqrt(variance)
-}
-
-// largestNearby reports whether no run within shiftWindow/2 of i has a larger
-// |z|. Where a rising or falling stretch gives every run the same z, the run
-// with the largest step between the minSegment runs either side of it wins,
-// and of equal ones the earliest.
-func largestNearby(z, step []float64, i, minSegment int) bool {
-	for j := max(minSegment, i-shiftWindow/2); j <= min(len(z)-minSegment, i+shiftWindow/2); j++ {
-		zi, zj := math.Abs(z[i]), math.Abs(z[j])
-		switch {
-		case zj > zi:
-			return false
-		case zj < zi:
-		case step[j] > step[i], step[j] == step[i] && j < i:
-			return false
-		}
-	}
-	return true
 }
