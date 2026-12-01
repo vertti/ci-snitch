@@ -5,7 +5,6 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 
 - **[STEP REGRESSION]** CI / build › Upload logs: +654% (13s -> 1m38s) at commit `ccddeeff` on 2026-03-20 -- persistent over 22 runs (p=0.0004)
 - **[FAILING]** CI: 15% failure rate (15/100 runs), 3 retried (0 then passed, +4 extra attempts)
-- **[COST]** CI: 50 billable mins/day (500 total)
 
 ## Workflow Summaries
 

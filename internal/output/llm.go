@@ -83,7 +83,6 @@ func llmWritePriorityFindings(w io.Writer, g *groupedFindings) {
 	hasPriority := llmWritePriorityRegressions(w, "REGRESSION", g.Changepoints)
 	hasPriority = llmWritePriorityRegressions(w, "STEP REGRESSION", g.StepRegressions) || hasPriority
 	hasPriority = llmWritePriorityFailures(w, g.Failures) || hasPriority
-	hasPriority = llmWritePriorityCosts(w, g.Costs) || hasPriority
 	if !hasPriority {
 		_, _ = fmt.Fprint(w, "No critical findings.\n")
 	}
@@ -143,24 +142,6 @@ func llmWritePriorityFailures(w io.Writer, failures []analyze.Finding) (wrote bo
 			_, _ = fmt.Fprintf(w, ", %d retried (%d then passed, +%d extra attempts)", d.RetriedRuns, d.PassedOnRetry, d.ExtraAttempts)
 		}
 		_, _ = fmt.Fprint(w, "\n")
-	}
-	return wrote
-}
-
-func llmWritePriorityCosts(w io.Writer, costs []analyze.Finding) (wrote bool) {
-	costShown := 0
-	for i := range costs {
-		if costShown == 3 {
-			break
-		}
-		d, ok := costs[i].Detail.(analyze.CostDetail)
-		if !ok || d.PriorityScore < minCostPriorityScore {
-			continue
-		}
-		costShown++
-		wrote = true
-		_, _ = fmt.Fprintf(w, "- **[COST]** %s: %.0f billable mins/day (%.0f total)\n",
-			d.Workflow, d.DailyRate, d.BillableMinutes)
 	}
 	return wrote
 }

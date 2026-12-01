@@ -18,7 +18,7 @@ ci-snitch analyzes your workflow history and surfaces what matters: where your C
 - **Step-level timing** — identifies which steps within a job consume the most time
 - **Step totals** — time per step name summed across workflows, jobs and conclusions, so a step shared by many jobs shows up as one number
 - **Step regressions** — steps that got slower and stayed slower, with the commit, including steps that only run in jobs that fail
-- **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring
+- **Cost estimation** — billable minutes by runner type (including self-hosted and larger runners) with daily rate and "bang for buck" priority scoring (in JSON output)
 - **Volatility scoring** — p95/median ratio classifies each workflow as stable, variable, spiky, or volatile
 - **Outlier detection** — Log-IQR and MAD methods, grouped by job with worst-case summary (in JSON output)
 - **Matrix job grouping** — collapses matrix variants into aggregate stats
@@ -56,7 +56,7 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 ## What it finds
 
-**Where your CI time goes** — ranked breakdown of every workflow and job by total compute time, with median, p95, and volatility scoring. Billable minutes by runner type with daily rate and "bang for buck" priority scoring.
+**Where your CI time goes** — ranked breakdown of every workflow and job by total compute time, with median, p95, and volatility scoring. Billable minutes by runner type, with daily rate and "bang for buck" priority scoring, are in JSON (`cost` findings).
 
 **Pipeline critical path** — maps sequential and parallel stages within each workflow. Identifies what determines wall-clock time vs. what runs in parallel ("Deploy to Test: 43% of wall-clock, waits for tests").
 
