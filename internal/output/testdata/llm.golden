@@ -17,7 +17,7 @@ Analyzed 50 runs, 2026-03-01 to 2026-04-01.
 
 **CI** — 60% parallel efficiency, wall-clock 20m, total job time 35m
 - build-stage: 8m (40%, 1 jobs)
-- deploy-stage: 12m (60%, 1 jobs) [critical] [seq]
+- deploy-stage: 12m (60%, 1 jobs) [critical] [seq] (~8m/run if parallel)
 
 
 ## Runner Sizing
@@ -39,14 +39,6 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
 - docker build: median 2m, p95 4m (66% of job) [3.8x volatile]
 - checkout: median 10s, p95 15s (5% of job)
 
-
-## Suggested Investigations
-
-- What changed in commit `ccddeeff` (2026-03-20) that affected "CI / build › Upload logs"?
-- In "CI", stage "deploy-stage" waits for the previous stage — running them in parallel could save up to ~8m per run (verify job dependencies first)
-- "CI" is a high-cost workflow (50 mins/day) -- check for flaky tests, cache misses, or resource contention
-- "CI / build" has 5 outliers, 32m over the median in total (worst 15m) -- step "docker build" is 3.8x volatile and likely the cause
-- "CI" has 15% failure rate
 
 ## Glossary
 
