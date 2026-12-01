@@ -93,6 +93,9 @@ func changePointLabel(d *analyze.ChangePointDetail) string {
 	if d.StepName != "" {
 		label += " › " + d.StepName
 	}
+	if n := len(d.OtherJobs); n > 0 {
+		label += " (and " + plural(n, "other job") + ")"
+	}
 	return label
 }
 
