@@ -6,8 +6,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -169,5 +171,20 @@ func checkServiceRun(ctx context.Context, svc *app.Service, opts *app.Options) e
 		return fmt.Errorf("service run reports partial data: %+v", res.Meta.Incomplete)
 	}
 	fmt.Printf("Service run: %d runs analyzed, every listed run hydrated\n", res.Meta.TotalRuns)
+
+	if res.Overview == nil || len(res.Overview.Rows) == 0 {
+		return errors.New("service run has no overview")
+	}
+	pct := 0.0
+	for i := range res.Overview.Rows {
+		pct += res.Overview.Rows[i].PctOfJobTime
+	}
+	if res.Overview.Other != nil {
+		pct += res.Overview.Other.PctOfJobTime
+	}
+	if math.Abs(pct-100) > 0.01 {
+		return fmt.Errorf("overview rows hold %.2f%% of the job time, want 100", pct)
+	}
+	fmt.Printf("Overview: %d rows, %.1f runner hours per week\n", len(res.Overview.Rows), res.Overview.RunnerHoursPerWeek)
 	return nil
 }
