@@ -439,7 +439,7 @@ func (p *palette) writeFailureTable(w io.Writer, findings []analyze.Finding) {
 
 func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding, verbose bool) {
 	// Split by category (set by postprocessor)
-	var actionable, oscillating, minor []analyze.Finding
+	var actionable, minor []analyze.Finding
 	for _, f := range findings {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok {
@@ -447,7 +447,6 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		}
 		switch d.Category {
 		case analyze.CategoryOscillating:
-			oscillating = append(oscillating, f)
 		case analyze.CategoryMinor, analyze.CategoryReverted:
 			minor = append(minor, f)
 		default: // regression, speedup
@@ -461,39 +460,24 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		_, _ = fmt.Fprintln(w)
 	}
 
-	if len(oscillating) > 0 {
-		p.writeOscillatingJobs(w, oscillating)
+	oscillating := oscillatingNote(findings)
+	if oscillating != "" {
+		_, _ = fmt.Fprintf(w, "  %s(%s)%s\n", p.dim, oscillating, p.reset)
 	}
 
 	switch {
 	case verbose && len(minor) > 0:
+		if oscillating != "" {
+			_, _ = fmt.Fprintln(w)
+		}
 		_, _ = fmt.Fprintf(w, "%s── Change Points (minor or reverted, %d) ──%s\n", p.dim, len(minor), p.reset)
 		p.writeChangePointRows(w, minor)
 		_, _ = fmt.Fprintln(w)
 	case len(minor) > 0:
 		_, _ = fmt.Fprintf(w, "  %s(%d minor or reverted change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
+	case oscillating != "":
+		_, _ = fmt.Fprintln(w)
 	}
-
-}
-
-// writeOscillatingJobs summarizes jobs with 3+ change points — these are volatile, not changing.
-func (p *palette) writeOscillatingJobs(w io.Writer, findings []analyze.Finding) {
-	jobs := oscillatingJobs(findings)
-	_, _ = fmt.Fprintf(w, "%s── Oscillating Jobs (%d jobs, too volatile for reliable change detection) ──%s\n", p.dim, len(jobs), p.reset)
-	for _, j := range jobs {
-		icon := p.yellow + "~" + p.reset
-		color := p.dim
-		switch j.trend() {
-		case "trending up":
-			color = p.red
-		case "trending down":
-			color = p.green
-		}
-		_, _ = fmt.Fprintf(w, "  %s %s  %s%d shifts%s, was %s now %s (%s)\n",
-			icon, j.name, p.dim, j.shifts, p.reset,
-			fmtDur(j.was), fmtDur(j.now), color+j.trend()+p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
 }
 
 func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) {

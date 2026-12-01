@@ -69,12 +69,10 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 // what it leaves out (oscillating, minor, reverted) is counted.
 func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) {
 	var notable, minor []analyze.Finding
-	oscillating := 0
 	for _, f := range findings {
 		d, _ := f.Detail.(analyze.ChangePointDetail)
 		switch {
 		case d.Category == analyze.CategoryOscillating:
-			oscillating++
 		case f.Severity == analyze.SeverityInfo, d.Category == analyze.CategoryMinor, d.Category == analyze.CategoryReverted:
 			minor = append(minor, f)
 		default:
@@ -97,9 +95,8 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-	if oscillating > 0 {
-		_, _ = fmt.Fprintf(w, "_%d change points on %d oscillating jobs left out: too volatile for change detection._\n\n",
-			oscillating, len(oscillatingJobs(findings)))
+	if note := oscillatingNote(findings); note != "" {
+		_, _ = fmt.Fprintf(w, "_%s._\n\n", note)
 	}
 	if len(minor) > 0 {
 		plural := "s"

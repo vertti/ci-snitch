@@ -592,10 +592,9 @@ func TestTableFormatter_OscillatingJobs(t *testing.T) {
 	require.NoError(t, err)
 
 	out := buf.String()
-	assert.Contains(t, out, "Oscillating Jobs")
-	assert.Contains(t, out, "test")
-	assert.Contains(t, out, "3 shifts")
-	assert.Contains(t, out, "trending up")
+	assert.Contains(t, out, "(3 change points on 1 oscillating job left out: too volatile for change detection)")
+	assert.NotContains(t, out, "Oscillating Jobs")
+	assert.NotContains(t, out, "trending up")
 }
 
 func TestTableFormatter_OscillatingJobsWithTheSameNameStayPerWorkflow(t *testing.T) {
@@ -623,9 +622,7 @@ func TestTableFormatter_OscillatingJobsWithTheSameNameStayPerWorkflow(t *testing
 	require.NoError(t, TableFormatter{pal: &pal}.Format(&buf, &result))
 
 	out := buf.String()
-	assert.Contains(t, out, "Oscillating Jobs (2 jobs")
-	assert.Contains(t, out, "CI / build  3 shifts, was 5m now 8m (trending up)")
-	assert.Contains(t, out, "Release / build  3 shifts, was 20m now 12m (trending down)")
+	assert.Contains(t, out, "(6 change points on 2 oscillating jobs left out")
 }
 
 func TestTableFormatter_ChangePointPersistence(t *testing.T) {
@@ -942,7 +939,7 @@ func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *
 	assert.Contains(t, out, "1 minor or reverted change point hidden")
 }
 
-func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *testing.T) {
+func TestLLMFormatter_CountsOscillatingJobsInOneLine(t *testing.T) {
 	shift := func(before, after time.Duration) analyze.Finding {
 		return analyze.Finding{
 			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
@@ -964,51 +961,16 @@ func TestLLMFormatter_SummarizesOscillatingJobsWithWhereTheyStartedAndEnded(t *t
 	var buf bytes.Buffer
 	require.NoError(t, LLMFormatter{}.Format(&buf, result))
 
-	assert.Contains(t, buf.String(), "## Oscillating Jobs")
-	assert.Contains(t, buf.String(), "- CI / bouncy: 3 shifts, was 1m33s, now 2m13s (trending up)")
+	assert.Contains(t, buf.String(), "\n3 change points on 1 oscillating job left out: too volatile for change detection.\n")
+	assert.NotContains(t, buf.String(), "## Oscillating Jobs")
+	assert.NotContains(t, buf.String(), "trending up")
 }
 
 func TestLLMFormatter_NoOscillatingSectionWithoutOscillatingJobs(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, LLMFormatter{}.Format(&buf, testResult()))
 
-	assert.NotContains(t, buf.String(), "Oscillating Jobs")
-}
-
-func TestOscillatingJobs_StartAndEndFollowTheSeriesNotTheListingOrder(t *testing.T) {
-	shift := func(idx int, before, after time.Duration) analyze.Finding {
-		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
-			WorkflowName: "CI", JobName: "bouncy", Category: analyze.CategoryOscillating,
-			ChangeIdx: idx, BeforeMean: dur(before), AfterMean: dur(after), CurrentLevel: dur(133 * time.Second),
-		}}
-	}
-
-	jobs := oscillatingJobs([]analyze.Finding{
-		shift(25, 150*time.Second, 100*time.Second),
-		shift(10, 93*time.Second, 150*time.Second),
-	})
-
-	require.Len(t, jobs, 1)
-	assert.Equal(t, dur(93*time.Second), jobs[0].was)
-	assert.Equal(t, dur(133*time.Second), jobs[0].now, "the level at the end of the window, which a later minor change point can set")
-}
-
-func TestOscillatingJobs_SeriesWhoseLabelsCollideStaySeparate(t *testing.T) {
-	shift := func(workflow, job string, now time.Duration) analyze.Finding {
-		return analyze.Finding{Type: analyze.TypeChangepoint, Detail: analyze.ChangePointDetail{
-			WorkflowName: workflow, JobName: job, Category: analyze.CategoryOscillating,
-			BeforeMean: dur(time.Minute), AfterMean: dur(now), CurrentLevel: dur(now),
-		}}
-	}
-
-	jobs := oscillatingJobs([]analyze.Finding{
-		shift("CI / build", "test", 2*time.Minute),
-		shift("CI", "build / test", 5*time.Minute),
-	})
-
-	require.Len(t, jobs, 2)
-	assert.Equal(t, dur(2*time.Minute), jobs[0].now)
-	assert.Equal(t, dur(5*time.Minute), jobs[1].now)
+	assert.NotContains(t, buf.String(), "oscillating job")
 }
 
 func TestMarkdown_CountsOscillatingJobsWhoseLabelsCollideSeparately(t *testing.T) {
