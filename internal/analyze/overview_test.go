@@ -258,3 +258,21 @@ func TestBuildOverview_JobGroupRowsCarryNoQueueTime(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildOverview_ARunThatNeverGotAJobIsNotARun(t *testing.T) {
+	end := overviewStart.AddDate(0, 0, 7)
+	all := []model.RunDetail{
+		overviewRun(1, "success", 0, overviewJob{"build", 0, time.Hour}),
+		overviewRun(1, "failure", 1),
+		overviewRun(1, "action_required", 2),
+		overviewRun(2, "success", 0, overviewJob{"deploy", 0, time.Hour}),
+	}
+
+	o := BuildOverview(all, all, map[int64]string{1: "CI", 2: "Deploy"}, overviewStart, end)
+
+	require.Len(t, o.Rows, 2)
+	for _, row := range o.Rows {
+		assert.Empty(t, row.JobGroup, "neither workflow holds over half of the job time")
+		assert.InDelta(t, 1.0, row.RunsPerWeek, 0.001, row.Workflow)
+	}
+}

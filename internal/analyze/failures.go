@@ -62,6 +62,7 @@ type FailureDetail struct {
 const (
 	conclusionSuccess = "success"
 	conclusionSkipped = "skipped"
+	conclusionFailure = "failure"
 )
 
 // FailingStep identifies a step that frequently causes job failures.
@@ -151,9 +152,9 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 
 	wfStats := make(map[int64]*workflowFailureStat)
 	for i := range details {
-		// Skipped runs never executed: they belong in neither the failure
-		// count nor the denominator (path-filtered workflows produce many).
-		if details[i].Run.Conclusion == conclusionSkipped {
+		// Runs that never executed belong in neither the failure count nor
+		// the denominator (path-filtered workflows produce many skipped ones).
+		if neverRan(&details[i]) {
 			continue
 		}
 		wfID := details[i].Run.WorkflowID
@@ -182,11 +183,11 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 			}
 			s.byConclusion[details[i].Run.Conclusion]++
 			for j := range details[i].Jobs {
-				if details[i].Jobs[j].Conclusion != "failure" {
+				if details[i].Jobs[j].Conclusion != conclusionFailure {
 					continue
 				}
 				for st := range details[i].Jobs[j].Steps {
-					if details[i].Jobs[j].Steps[st].Conclusion == "failure" {
+					if details[i].Jobs[j].Steps[st].Conclusion == conclusionFailure {
 						s.failingSteps[failureStepKey{details[i].Jobs[j].Name, details[i].Jobs[j].Steps[st].Name}]++
 						break
 					}
@@ -195,6 +196,19 @@ func collectFailureStats(details []model.RunDetail) map[int64]*workflowFailureSt
 		}
 	}
 	return wfStats
+}
+
+// neverRan reports a run that executed nothing: a skipped one, or one that
+// ended as failed or waiting for approval without a single job, which is what
+// a fork's pull request leaves when nobody approves its workflows.
+func neverRan(d *model.RunDetail) bool {
+	switch d.Run.Conclusion {
+	case conclusionSkipped:
+		return true
+	case conclusionFailure, "action_required":
+		return len(d.Jobs) == 0
+	}
+	return false
 }
 
 func buildFailureFinding(ac *AnalysisContext, wfID int64, s *workflowFailureStat) Finding {

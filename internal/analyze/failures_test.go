@@ -12,8 +12,6 @@ import (
 	"github.com/vertti/ci-snitch/internal/preprocess"
 )
 
-const conclusionFailure = "failure"
-
 func makeFailureDetails() []model.RunDetail {
 	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	var details []model.RunDetail
@@ -472,4 +470,54 @@ func TestCategorizeStep(t *testing.T) {
 func TestFailureDetail_Type(t *testing.T) {
 	d := FailureDetail{}
 	assert.Equal(t, "failure", d.DetailType())
+}
+
+// withoutJobs is n completed runs with the conclusion and no job at all, as a
+// fork's pull request leaves when nobody approves its workflows.
+func withoutJobs(conclusion string, n int, firstID int64) []model.RunDetail {
+	base := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	details := make([]model.RunDetail, n)
+	for i := range details {
+		start := base.Add(time.Duration(i) * time.Hour)
+		details[i] = model.RunDetail{Run: model.WorkflowRun{
+			ID: firstID + int64(i), WorkflowID: 100, WorkflowName: "CI",
+			Status: "completed", Conclusion: conclusion, HeadSHA: "abc123",
+			CreatedAt: start, StartedAt: start, UpdatedAt: start.Add(time.Hour),
+		}}
+	}
+	return details
+}
+
+func TestFailureAnalyzer_ARunThatNeverGotAJobIsNotAFailure(t *testing.T) {
+	details := makeConclusionDetails(map[string]int{conclusionSuccess: 9, conclusionFailure: 1})
+	details = append(details, withoutJobs(conclusionFailure, 5, 2000)...)
+	details = append(details, withoutJobs("action_required", 3, 3000)...)
+	ac := &AnalysisContext{AllDetails: details}
+
+	findings, err := FailureAnalyzer{}.Analyze(context.Background(), ac)
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	d, ok := findings[0].Detail.(FailureDetail)
+	require.True(t, ok)
+
+	assert.Equal(t, 10, d.TotalRuns)
+	assert.Equal(t, 1, d.FailureCount)
+	reliability := workflowReliability(ac)
+	require.Len(t, reliability, 1)
+	assert.Equal(t, 10, reliability[0].TotalRuns)
+	assert.Equal(t, 1, reliability[0].FailureCount)
+}
+
+func TestFailureAnalyzer_AWorkflowThatCouldNotStartIsAFailureThoughItHasNoJob(t *testing.T) {
+	details := makeConclusionDetails(map[string]int{conclusionSuccess: 9})
+	details = append(details, withoutJobs("startup_failure", 1, 2000)...)
+
+	findings, err := FailureAnalyzer{}.Analyze(context.Background(), &AnalysisContext{AllDetails: details})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	d, ok := findings[0].Detail.(FailureDetail)
+	require.True(t, ok)
+
+	assert.Equal(t, 10, d.TotalRuns)
+	assert.Equal(t, 1, d.FailureCount)
 }
