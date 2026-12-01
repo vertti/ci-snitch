@@ -233,3 +233,11 @@ func oscillatingNote(changepoints []analyze.Finding) string {
 	}
 	return fmt.Sprintf("%d %s on %d oscillating %s left out: too volatile for change detection", shifts, points, len(jobs), noun)
 }
+
+// moreJobs words how many jobs a section leaves out.
+func moreJobs(hidden int) string {
+	if hidden == 1 {
+		return "1 more job"
+	}
+	return fmt.Sprintf("%d more jobs", hidden)
+}
