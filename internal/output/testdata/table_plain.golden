@@ -20,9 +20,6 @@ CI  50 runs, median 5m, p95 7m, total 4h10m
     |- build-stage  8m  40%
     `- deploy-stage  12m  60% << waits (~8m/run if parallel) << critical path
 
-── Runner Sizing ──
-  ▼ CI / quick  16 cores  median 45s  job takes 45s on 16 cores — consider downsizing to save ~8x cost
-
 ── CI Cost (1 workflows) ──
   CI       500 mins  (50/day)  50 runs
     build  300 mins
