@@ -208,43 +208,28 @@ func jobLabel(workflow, job string) string {
 	return workflow + " / " + job
 }
 
-type oscillatingJob struct {
-	name     string
-	shifts   int
-	was, now analyze.Duration // before the first shift, at the end of the window
-	first    int              // series position of that first shift
-}
-
-func (j *oscillatingJob) trend() string {
-	switch {
-	case j.now > j.was+j.was/10:
-		return "trending up"
-	case j.now < j.was-j.was/10:
-		return "trending down"
-	}
-	return "stable"
-}
-
-// oscillatingJobs folds oscillating change points into one entry per job.
-func oscillatingJobs(changepoints []analyze.Finding) []*oscillatingJob {
-	bySeries := make(map[wfJobKey]*oscillatingJob)
-	var jobs []*oscillatingJob
+// oscillatingNote counts the change points that sit on jobs too volatile to
+// judge; "" when there are none.
+func oscillatingNote(changepoints []analyze.Finding) string {
+	jobs := make(map[wfJobKey]struct{})
+	shifts := 0
 	for _, f := range changepoints {
 		d, ok := f.Detail.(analyze.ChangePointDetail)
 		if !ok || d.Category != analyze.CategoryOscillating {
 			continue
 		}
-		key := wfJobKey{d.WorkflowName, d.JobName}
-		j := bySeries[key]
-		if j == nil {
-			j = &oscillatingJob{name: jobLabel(d.WorkflowName, d.JobName), first: d.ChangeIdx, was: d.BeforeMean, now: d.CurrentLevel}
-			bySeries[key] = j
-			jobs = append(jobs, j)
-		}
-		j.shifts++
-		if d.ChangeIdx < j.first {
-			j.first, j.was = d.ChangeIdx, d.BeforeMean
-		}
+		shifts++
+		jobs[wfJobKey{d.WorkflowName, d.JobName}] = struct{}{}
 	}
-	return jobs
+	if shifts == 0 {
+		return ""
+	}
+	points, noun := "change points", "jobs"
+	if shifts == 1 {
+		points = "change point"
+	}
+	if len(jobs) == 1 {
+		noun = "job"
+	}
+	return fmt.Sprintf("%d %s on %d oscillating %s left out: too volatile for change detection", shifts, points, len(jobs), noun)
 }
