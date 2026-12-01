@@ -1058,3 +1058,28 @@ func TestHumanFormats_PrintNoReportVocabulary(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdown_ListsStepTimingForTheFirstFiveJobs(t *testing.T) {
+	result := &analyze.AnalysisResult{}
+	for _, job := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		result.Findings = append(result.Findings, analyze.Finding{
+			Type: analyze.TypeSteps,
+			Detail: analyze.StepTimingDetail{
+				WorkflowName: "CI", JobName: job, TotalRuns: 50,
+				Steps: []analyze.StepSummary{{Name: "build", Median: dur(time.Minute), P95: dur(2 * time.Minute), PctOfJob: 80}},
+			},
+		})
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, MarkdownFormatter{}.Format(&buf, result))
+	assert.Equal(t, 5, strings.Count(buf.String(), "### CI / "))
+	assert.Contains(t, buf.String(), "### CI / e\n")
+	assert.NotContains(t, buf.String(), "### CI / f\n")
+	assert.Contains(t, buf.String(), "_2 more jobs hidden — use -v to include them._")
+
+	buf.Reset()
+	require.NoError(t, MarkdownFormatter{Verbose: true}.Format(&buf, result))
+	assert.Equal(t, 7, strings.Count(buf.String(), "### CI / "))
+	assert.NotContains(t, buf.String(), "more jobs hidden")
+}
