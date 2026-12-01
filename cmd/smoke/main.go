@@ -73,6 +73,18 @@ func run() error {
 	wf, runs, since := tgt.wf, tgt.runs, tgt.since
 	fmt.Printf("Workflow %q: %d runs since %s\n", wf.Name, len(runs), since.Format("2006-01-02"))
 
+	earlier, err := c.FetchRunsBefore(ctx, wf.ID, since, 5, "")
+	if err != nil {
+		return fmt.Errorf("fetch runs before the window: %w", err)
+	}
+	day, _ := time.Parse("2006-01-02", since.Format("2006-01-02"))
+	for i := range earlier {
+		if !earlier[i].CreatedAt.Before(day) {
+			return fmt.Errorf("run %d was created %s, not before %s", earlier[i].ID, earlier[i].CreatedAt, day)
+		}
+	}
+	fmt.Printf("Runs before the window: %d, all created before %s\n", len(earlier), day.Format("2006-01-02"))
+
 	// The production hot path is GraphQL batching (REST is the fallback);
 	// smoke must exercise what the CLI actually runs.
 	details, warnings := c.FetchRunDetailsGraphQL(ctx, runs[:min(3, len(runs))])

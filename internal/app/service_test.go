@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
@@ -36,8 +37,19 @@ type fakeFetcher struct {
 	// cancelDuringHydration simulates Ctrl+C arriving mid-hydration.
 	cancelDuringHydration context.CancelFunc
 
+	// earlier holds, per workflow, the runs FetchRunsBefore serves, newest first.
+	earlier map[int64][]model.WorkflowRun
+
 	mu          sync.Mutex
 	hydratedIDs []int64 // run IDs requested via FetchRunDetailsGraphQL
+	topUps      []topUp
+}
+
+// topUp is one FetchRunsBefore call.
+type topUp struct {
+	workflowID int64
+	before     time.Time
+	n          int
 }
 
 func (f *fakeFetcher) ListWorkflows(context.Context) ([]model.Workflow, error) {
@@ -46,6 +58,14 @@ func (f *fakeFetcher) ListWorkflows(context.Context) ([]model.Workflow, error) {
 
 func (f *fakeFetcher) FetchRuns(_ context.Context, workflowID int64, _ time.Time, _ string) ([]model.WorkflowRun, []diag.Diagnostic, error) {
 	return f.runs[workflowID], f.listWarnings, nil
+}
+
+func (f *fakeFetcher) FetchRunsBefore(_ context.Context, workflowID int64, before time.Time, n int, _ string) ([]model.WorkflowRun, error) {
+	f.mu.Lock()
+	f.topUps = append(f.topUps, topUp{workflowID, before, n})
+	f.mu.Unlock()
+	runs := f.earlier[workflowID]
+	return runs[:min(n, len(runs))], nil
 }
 
 // FetchRunDetailsGraphQL records the requested run IDs and returns the
@@ -103,8 +123,14 @@ type fakeStore struct {
 	saved []model.RunDetail
 }
 
-func (s *fakeStore) RunsSince(int64, time.Time) ([]model.WorkflowRun, error) {
-	return s.cachedRuns, nil
+func (s *fakeStore) RunsSince(_ int64, since time.Time) ([]model.WorkflowRun, error) {
+	var runs []model.WorkflowRun
+	for i := range s.cachedRuns {
+		if !s.cachedRuns[i].CreatedAt.Before(since) {
+			runs = append(runs, s.cachedRuns[i])
+		}
+	}
+	return runs, nil
 }
 func (s *fakeStore) IncompleteRunIDs() ([]int64, error) { return nil, nil }
 func (s *fakeStore) LoadRunDetailsByIDs(ids []int64) ([]model.RunDetail, error) {
@@ -850,4 +876,82 @@ func TestRun_BranchCategoryWhoseRunsAllFailedToHydrateSaysSo(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "none of the 1 listed runs could be fetched")
 	require.ErrorContains(t, err, "GitHub rate limit hit")
+}
+
+func runDetailAt(id, workflowID int64, created time.Time) model.RunDetail {
+	d := fakeRunDetail(id, "success")
+	d.Run.WorkflowID = workflowID
+	d.Run.CreatedAt, d.Run.StartedAt, d.Run.UpdatedAt = created, created.Add(5*time.Second), created.Add(3*time.Minute)
+	d.Jobs[0].StartedAt, d.Jobs[0].CompletedAt = created.Add(10*time.Second), created.Add(2*time.Minute)
+	return d
+}
+
+func TestRun_ReadsTheFiftyRunsBeforeTheWindowOfEachWorkflowThatRanInIt(t *testing.T) {
+	since := testBase
+	f := &fakeFetcher{
+		workflows: []model.Workflow{{ID: 1, Name: "Busy"}, {ID: 2, Name: "Sparse"}, {ID: 3, Name: "Idle"}, {ID: 4, Name: "New"}},
+		runs:      make(map[int64][]model.WorkflowRun),
+		earlier:   make(map[int64][]model.WorkflowRun),
+	}
+	id := int64(0)
+	add := func(into map[int64][]model.WorkflowRun, workflowID int64, n int, from time.Time) {
+		for i := range n {
+			id++
+			d := runDetailAt(id, workflowID, from.Add(time.Duration(i)*time.Minute))
+			f.details = append(f.details, d)
+			into[workflowID] = append(into[workflowID], d.Run)
+		}
+	}
+	earlierThatDay := since.Add(-6 * time.Hour)
+	add(f.runs, 1, 60, earlierThatDay)
+	add(f.runs, 1, 30, since)
+	add(f.runs, 2, 5, earlierThatDay)
+	add(f.runs, 2, 10, since)
+	add(f.runs, 3, 4, earlierThatDay)
+	add(f.runs, 4, 10, since)
+	add(f.earlier, 2, 80, since.AddDate(0, 0, -40))
+
+	svc := &Service{Client: f, Prog: output.NewProgress()}
+	res, err := svc.Run(context.Background(), &Options{Repo: "example-org/example-repo", Since: since, Now: since.Add(48 * time.Hour)})
+	require.NoError(t, err)
+
+	assert.ElementsMatch(t, []topUp{{workflowID: 2, before: since, n: 45}, {workflowID: 4, before: since, n: 50}}, f.topUps,
+		"a workflow that ran in the window is asked for what its listing lacks of fifty runs before it")
+	assert.Equal(t, 50, res.Meta.TotalRuns, "the window's runs; the lead is not counted")
+	assert.Len(t, f.hydratedIDs, 60+30+5+10+4+10+45)
+	require.NotNil(t, res.Overview)
+	for _, row := range res.Overview.Rows {
+		assert.NotEqual(t, "Idle", row.Workflow, "a workflow with runs before the window only has no job time in it")
+	}
+}
+
+func TestRun_CachedRunFromBeforeTheWindowIsNotFetchedAgain(t *testing.T) {
+	since := testBase
+	window := runDetailAt(1, 1, since.Add(time.Hour))
+	old := runDetailAt(2, 1, since.AddDate(0, 0, -40))
+	f := fetcherFor(window)
+	f.details = append(f.details, old)
+	f.earlier = map[int64][]model.WorkflowRun{1: {old.Run}}
+	st := &fakeStore{
+		cachedRuns:    []model.WorkflowRun{old.Run},
+		cachedDetails: map[int64]*model.RunDetail{2: &old},
+	}
+
+	svc := &Service{Client: f, Store: st, Prog: output.NewProgress()}
+	_, err := svc.Run(context.Background(), &Options{Repo: "example-org/example-repo", Since: since, Now: since.Add(48 * time.Hour)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int64{1}, f.hydratedIDs)
+}
+
+func TestRun_WindowWithoutRunsIsStillAnErrorWhenTheLeadHasSome(t *testing.T) {
+	since := testBase
+	lead := runDetailAt(1, 1, since.AddDate(0, 0, -2))
+	f := fetcherFor(lead)
+
+	svc := &Service{Client: f, Prog: output.NewProgress()}
+	_, err := svc.Run(context.Background(), &Options{Repo: "example-org/example-repo", Since: since})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no runs found")
 }
