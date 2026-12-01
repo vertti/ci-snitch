@@ -31,7 +31,6 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)
 	mdWriteStepRegressions(w, g.StepRegressions)
 	mdWriteFailures(w, g.Failures)
-	mdWriteCost(w, g.Costs)
 	mdWritePipelines(w, g.Pipelines)
 	if len(result.StepTotals) > 0 {
 		writeStepTotalsMD(w, result.StepTotals)
@@ -153,24 +152,6 @@ func mdWriteFailures(w io.Writer, findings []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintf(w, "| %s | %.0f%% | %d/%d | %s | %s |\n",
 			escMD(d.Workflow), d.FailureRate*100, d.FailureCount, d.TotalRuns, d.FailureKind, d.Trend)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func mdWriteCost(w io.Writer, findings []analyze.Finding) {
-	if len(findings) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "## Cost (%d workflows)\n", len(findings))
-	_, _ = fmt.Fprintln(w, "| Workflow | Billable mins | Mins/day | Runs |")
-	_, _ = fmt.Fprintln(w, "|----------|---------------|----------|------|")
-	for _, f := range findings {
-		d, ok := f.Detail.(analyze.CostDetail)
-		if !ok {
-			continue
-		}
-		_, _ = fmt.Fprintf(w, "| %s | %.0f | %.0f | %d |\n",
-			escMD(d.Workflow), d.BillableMinutes, d.DailyRate, d.TotalRuns)
 	}
 	_, _ = fmt.Fprintln(w)
 }

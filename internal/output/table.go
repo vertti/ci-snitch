@@ -56,10 +56,6 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writePipelineTable(w, g.Pipelines)
 	}
 
-	if len(g.Costs) > 0 {
-		p.writeCostTable(w, g.Costs)
-	}
-
 	if len(g.Failures) > 0 {
 		p.writeFailureTable(w, g.Failures)
 	}
@@ -377,48 +373,6 @@ func (p *palette) writePipelineTable(w io.Writer, findings []analyze.Finding) {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-}
-
-func (p *palette) writeCostTable(w io.Writer, findings []analyze.Finding) {
-	shown := min(5, len(findings))
-	header := fmt.Sprintf("%d workflows", len(findings))
-	if shown < len(findings) {
-		header = fmt.Sprintf("top %d of %d", shown, len(findings))
-	}
-	_, _ = fmt.Fprintf(w, "%s── CI Cost (%s) ──%s\n", p.dim, header, p.reset)
-
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.StripEscape)
-	for _, f := range findings[:shown] {
-		d, ok := f.Detail.(analyze.CostDetail)
-		if !ok {
-			continue
-		}
-
-		_, _ = fmt.Fprintf(tw, "  %s%s%s\t%s%.0f mins%s\t%s(%.0f/day)%s\t%s%d runs%s\n",
-			esc(p.bold), d.Workflow, esc(p.reset),
-			esc(p.cyan), d.BillableMinutes, esc(p.reset),
-			esc(p.dim), d.DailyRate, esc(p.reset),
-			esc(p.dim), d.TotalRuns, esc(p.reset))
-
-		// Show top 3 costliest jobs
-		limit := min(3, len(d.Jobs))
-		for i := range limit {
-			j := d.Jobs[i]
-			mult := ""
-			if j.Multiplier > 1 {
-				mult = fmt.Sprintf(" %s(%.0fx)%s", esc(p.yellow), j.Multiplier, esc(p.reset))
-			}
-			_, _ = fmt.Fprintf(tw, "  %s  %s%s\t%s%.0f mins%s%s\n",
-				esc(p.dim), j.Name, esc(p.reset),
-				esc(p.dim), j.BillableMinutes, esc(p.reset),
-				mult)
-		}
-	}
-	_ = tw.Flush()
-	if len(findings) > shown {
-		_, _ = fmt.Fprintf(w, "  %s(%d more workflows not shown)%s\n", p.dim, len(findings)-shown, p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
 }
 
 func (p *palette) writeFailureTable(w io.Writer, findings []analyze.Finding) {

@@ -18,9 +18,6 @@ const (
 	// failures is reported as the dominant cause rather than "spread across
 	// N steps".
 	dominantStepShare = 0.6
-	// minCostPriorityScore: a workflow below this priority score is not
-	// worth a cost callout.
-	minCostPriorityScore = 50
 )
 
 // wfJobKey scopes job lookups to their workflow — job names collide across
@@ -54,13 +51,10 @@ type groupedFindings struct {
 	Summaries    []analyze.Finding
 	Steps        []analyze.Finding
 	Pipelines    []analyze.Finding
-	Runners      []analyze.Finding
-	Outliers     []analyze.Finding
 	Changepoints []analyze.Finding
 	// StepRegressions are ordered by how much time the step gained, largest first.
 	StepRegressions []analyze.Finding
 	Failures        []analyze.Finding
-	Costs           []analyze.Finding
 }
 
 // groupByType splits findings into typed buckets.
@@ -74,18 +68,12 @@ func groupByType(findings []analyze.Finding) groupedFindings {
 			g.Steps = append(g.Steps, f)
 		case analyze.TypePipeline:
 			g.Pipelines = append(g.Pipelines, f)
-		case analyze.TypeRunner:
-			g.Runners = append(g.Runners, f)
-		case analyze.TypeOutlier:
-			g.Outliers = append(g.Outliers, f)
 		case analyze.TypeChangepoint:
 			g.Changepoints = append(g.Changepoints, f)
 		case analyze.TypeStepChangepoint:
 			g.StepRegressions = append(g.StepRegressions, f)
 		case analyze.TypeFailure:
 			g.Failures = append(g.Failures, f)
-		case analyze.TypeCost:
-			g.Costs = append(g.Costs, f)
 		}
 	}
 	slices.SortStableFunc(g.StepRegressions, func(a, b analyze.Finding) int {

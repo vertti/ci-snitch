@@ -197,8 +197,7 @@ func TestMarkdownFormatter(t *testing.T) {
 	// comments alongside failure/cost/pipeline features.
 	assert.Contains(t, out, "## Failure Rates")
 	assert.Contains(t, out, "| 15% |")
-	assert.Contains(t, out, "## Cost")
-	assert.Contains(t, out, "| 500 |")
+	assert.NotContains(t, out, "## Cost")
 	assert.Contains(t, out, "## Pipeline Structure")
 	assert.Contains(t, out, "deploy-stage")
 	assert.NotContains(t, out, "Runner Sizing")
@@ -333,8 +332,7 @@ func TestTableFormatter_AllSections(t *testing.T) {
 
 	out := buf.String()
 	assert.Contains(t, out, "Triage")
-	assert.Contains(t, out, "CI Cost")
-	assert.Contains(t, out, "500 mins")
+	assert.NotContains(t, out, "CI Cost")
 	assert.Contains(t, out, "Failure Rates")
 	assert.Contains(t, out, "15%")
 	assert.NotContains(t, out, "Outliers")
@@ -391,20 +389,6 @@ func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
 	assert.Contains(t, out, "## Glossary", "volatility/persistence semantics live only in the table legend otherwise")
 	assert.Contains(t, out, "volatile")
 	assert.Contains(t, out, "persistent")
-}
-
-func TestLLM_CostPriorityRequiresMeaningfulScore(t *testing.T) {
-	// A 2-minute-a-day workflow is not a priority finding.
-	result := &analyze.AnalysisResult{
-		Findings: []analyze.Finding{{
-			Type: analyze.TypeCost, Severity: analyze.SeverityInfo,
-			Detail: analyze.CostDetail{Workflow: "tiny", DailyRate: 2, BillableMinutes: 20, PriorityScore: 4},
-		}},
-	}
-	var buf bytes.Buffer
-	require.NoError(t, LLMFormatter{}.Format(&buf, result))
-	assert.NotContains(t, buf.String(), "[COST]",
-		"a negligible-score workflow is not a priority finding")
 }
 
 func TestFmtDur_HoursRenderAsHours(t *testing.T) {
@@ -515,7 +499,7 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "Priority Findings")
 	assert.Contains(t, out, "[FAILING]")
-	assert.Contains(t, out, "[COST]")
+	assert.NotContains(t, out, "[COST]")
 	assert.Contains(t, out, "Workflow Summaries")
 	assert.Contains(t, out, "Raw Data")
 	assert.NotContains(t, out, "Suggested Investigations")
@@ -537,10 +521,8 @@ func TestGroupByType(t *testing.T) {
 
 	g := groupByType(findings)
 	assert.Len(t, g.Summaries, 2)
-	assert.Len(t, g.Outliers, 1)
 	assert.Len(t, g.Changepoints, 1)
 	assert.Len(t, g.Failures, 1)
-	assert.Len(t, g.Costs, 2)
 	assert.Len(t, g.Steps, 1)
 }
 

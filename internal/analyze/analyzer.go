@@ -130,7 +130,7 @@ const (
 // that the formatters would silently drop.
 var AllTypes = []string{
 	TypeSummary, TypeSteps, TypePipeline, TypeRunner,
-	TypeOutlier, TypeChangepoint, TypeFailure, TypeCost,
+	TypeOutlier, TypeChangepoint, TypeStepChangepoint, TypeFailure, TypeCost,
 }
 
 // Change point persistence classifications.
