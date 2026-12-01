@@ -338,7 +338,7 @@ func TestTableFormatter_AllSections(t *testing.T) {
 	assert.NotContains(t, out, "Outliers")
 	assert.Contains(t, out, "Change Points")
 	assert.Contains(t, out, "build")
-	assert.Contains(t, out, "Volatility")
+	assert.NotContains(t, out, "Volatility")
 	// Pipeline table (was 0% covered)
 	assert.Contains(t, out, "deploy-stage")
 	assert.Contains(t, out, "critical path")
@@ -375,7 +375,7 @@ func TestLLM_CategoryBreakdownDeterministic(t *testing.T) {
 		"ties break lexicographically")
 }
 
-func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
+func TestLLM_BriefingIncludesCaveats(t *testing.T) {
 	result := richTestResult()
 	result.Diagnostics = []diag.Diagnostic{
 		diag.New(diag.Warn, diag.KindPartialData, "graphql", "3 runs exceed 50 jobs; extra entries were not fetched"),
@@ -386,9 +386,6 @@ func TestLLM_BriefingIncludesGlossaryAndCaveats(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "## Data Caveats", "an LLM consumer must see partial-data caveats")
 	assert.Contains(t, out, "extra entries were not fetched")
-	assert.Contains(t, out, "## Glossary", "volatility/persistence semantics live only in the table legend otherwise")
-	assert.Contains(t, out, "volatile")
-	assert.Contains(t, out, "persistent")
 }
 
 func TestFmtDur_HoursRenderAsHours(t *testing.T) {
@@ -565,7 +562,7 @@ func TestTableFormatter_StepTable(t *testing.T) {
 	assert.Contains(t, out, "Checkout")
 	assert.Contains(t, out, "Build")
 	assert.Contains(t, out, "60% of job")
-	assert.Contains(t, out, "[2.5x]") // volatile step marker
+	assert.NotContains(t, out, "[2.5x]")
 }
 
 func TestTableFormatter_OscillatingJobs(t *testing.T) {
@@ -662,14 +659,6 @@ func TestTableFormatter_ChangePointPersistence(t *testing.T) {
 	assert.Contains(t, out, "transient")            // transient label
 	assert.Contains(t, out, "? 3 runs")             // inconclusive
 	assert.Contains(t, out, "Change Points (minor") // verbose shows minor
-}
-
-func TestFmtVolatility(t *testing.T) {
-	p := plainPalette()
-	assert.Empty(t, p.fmtVolatility("stable"))
-	assert.Contains(t, p.fmtVolatility("variable"), "variable")
-	assert.Contains(t, p.fmtVolatility("spiky"), "spiky")
-	assert.Contains(t, p.fmtVolatility("volatile"), "volatile")
 }
 
 func TestFmtDur(t *testing.T) {
@@ -1054,4 +1043,24 @@ func TestOscillatingNote_OneChangePointIsSingular(t *testing.T) {
 	}}}
 
 	assert.Equal(t, "1 change point on 1 oscillating job left out: too volatile for change detection", oscillatingNote(one))
+}
+
+func TestHumanFormats_PrintNoReportVocabulary(t *testing.T) {
+	result := richTestResult()
+	for i := range result.Findings {
+		if d, ok := result.Findings[i].Detail.(analyze.SummaryDetail); ok {
+			d.Stats.VolatilityLabel = analyze.VolatilityVolatile
+			result.Findings[i].Detail = d
+		}
+	}
+	pal := plainPalette()
+	for name, formatter := range map[string]Formatter{
+		"table": TableFormatter{pal: &pal, Verbose: true}, "markdown": MarkdownFormatter{Verbose: true}, "llm": LLMFormatter{RawOutputPath: filepath.Join(t.TempDir(), "raw.json")},
+	} {
+		var buf bytes.Buffer
+		require.NoError(t, formatter.Format(&buf, result), name)
+		for _, gone := range []string{"Glossary", "Volatility", "volatile", "Unpredictable", "P-VALUE", "p=0.", "0.0004", "3.8x"} {
+			assert.NotContains(t, buf.String(), gone, name)
+		}
+	}
 }

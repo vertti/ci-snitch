@@ -12,7 +12,7 @@
 
 [2m── Step Breakdown (top 1 jobs) ──[0m
   [1mCI[0m [2m/ build[0m
-    docker build  median 2m   p95 4m   [2m66% of job[0m [33m[3.8x][0m
+    docker build  median 2m   p95 4m   [2m66% of job[0m
     checkout      median 10s  p95 15s  [2m5% of job[0m
 
 [2m── Pipeline Structure ──[0m
@@ -24,16 +24,15 @@
   [1mCI[0m  [33m15%[0m  [2m(15/100 runs)[0m  [2mcancelled: 5, failure: 10, retried: 3 (0 then passed, +4 attempts)[0m
 
 [2m── Change Points (1) ──[0m
-  [2mDIR     JOB    CHANGE         BEFORE  AFTER  DATE        COMMIT            P-VALUE          STATUS[0m
-  [31m▲[0m  build  [31m+25%[0m  5m      6m15s  2026-04-01  [2maabbccdd[0m  [33m0.0300[0m  
+  [2mDIR     JOB    CHANGE         BEFORE  AFTER  DATE        COMMIT            STATUS[0m
+  [31m▲[0m  build  [31m+25%[0m  5m      6m15s  2026-04-01  [2maabbccdd[0m  
 
 [2m── Step Regressions (1) ──[0m
-  [2mDIR     JOB                       CHANGE          BEFORE  AFTER  DATE        COMMIT            P-VALUE          STATUS[0m
-  [31m▲[0m  CI / build › Upload logs  [31m+654%[0m  13s     1m38s  2026-03-20  [2mccddeeff[0m  [32m0.0004[0m  [32m✓ 22 runs[0m
+  [2mDIR     JOB                       CHANGE          BEFORE  AFTER  DATE        COMMIT            STATUS[0m
+  [31m▲[0m  CI / build › Upload logs  [31m+654%[0m  13s     1m38s  2026-03-20  [2mccddeeff[0m  [32m✓ 22 runs[0m
 
 
 [2m50 runs analyzed[0m (2026-03-01 to 2026-04-01)
 
-[2mVolatility (p95/median): [variable] 1.3-2x  [spiky] 2-3x  [volatile] >3x
-Change points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs
+[2mChange points: ▲ slowdown  ▼ speedup | Status: N runs = persistent, transient = reverted, ? = too few runs
 [0m
