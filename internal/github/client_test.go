@@ -516,3 +516,22 @@ func TestFetchRunsBefore_AsksOnceForTheNewestRunsBeforeTheUTCDayOfSince(t *testi
 	require.Len(t, runs, 2)
 	assert.Equal(t, int64(12), runs[0].ID)
 }
+
+func TestFetchRuns_ListsTodayWhenSinceIsLateInItsUTCDay(t *testing.T) {
+	var createdParams []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo/actions/workflows/1/runs", func(w http.ResponseWriter, r *http.Request) {
+		createdParams = append(createdParams, r.URL.Query().Get("created"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"total_count": 0, "workflow_runs": []}`))
+	})
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	since := today.AddDate(0, 0, -7).Add(-time.Nanosecond)
+
+	_, _, err := testClient(t, mux).FetchRuns(context.Background(), 1, since, "")
+	require.NoError(t, err)
+
+	require.NotEmpty(t, createdParams)
+	last := createdParams[len(createdParams)-1]
+	assert.True(t, strings.HasSuffix(last, ".."+today.Format("2006-01-02")), "the last request is created=%s, want it to end today", last)
+}

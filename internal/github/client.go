@@ -195,7 +195,7 @@ func (c *Client) FetchRuns(ctx context.Context, workflowID int64, since time.Tim
 	var all []model.WorkflowRun
 	var warnings []diag.Diagnostic
 	now := time.Now().UTC()
-	windowStart := since.UTC()
+	windowStart := since.UTC().Truncate(24 * time.Hour)
 
 	for windowStart.Before(now) {
 		windowEnd := windowStart.AddDate(0, 0, dateWindowSize)
