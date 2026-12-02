@@ -509,12 +509,6 @@ func TestTruncSHA(t *testing.T) {
 	assert.Empty(t, truncSHA(""))
 }
 
-func TestFmtTotalTime(t *testing.T) {
-	assert.Equal(t, "30m", fmtTotalTime(dur(30*time.Minute)))
-	assert.Equal(t, "2h30m", fmtTotalTime(dur(150*time.Minute)))
-	assert.Equal(t, "0m", fmtTotalTime(0))
-}
-
 func TestTableFormatter_StepTable(t *testing.T) {
 	result := analyze.AnalysisResult{
 		Findings: []analyze.Finding{

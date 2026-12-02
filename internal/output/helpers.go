@@ -187,17 +187,6 @@ func escMD(s string) string {
 	return strings.ReplaceAll(s, "|", `\|`)
 }
 
-// fmtTotalTime formats a duration as hours and minutes (e.g. "2h30m").
-func fmtTotalTime(ad analyze.Duration) string {
-	d := ad.Std()
-	h := int(d.Hours())
-	m := int(d.Minutes()) % 60
-	if h > 0 {
-		return fmt.Sprintf("%dh%dm", h, m)
-	}
-	return fmt.Sprintf("%dm", m)
-}
-
 // truncSHA returns the first 8 characters of a git SHA.
 // sinceNote dates a change point whose commit was looked for on the default
 // branch and names that commit when the job ran there again. It is empty for
@@ -431,7 +420,7 @@ func writeShortlistMD(w io.Writer, rows []analyze.ShortlistRow, total float64) {
 	_, _ = fmt.Fprintln(w, "| What | Runner h/week | Share | Note |")
 	_, _ = fmt.Fprintln(w, "|------|---------------|-------|------|")
 	for _, r := range rows[:min(len(rows), maxShortlistShown)] {
-		_, _ = fmt.Fprintf(w, "| %s | %s | %s | %s |\n", escMD(shortlistLabel(&r)), fmtNumber(r.RunnerHoursPerWeek), shortlistShare(&r, total), shortlistNote(&r))
+		_, _ = fmt.Fprintf(w, "| %s | %s | %s | %s |\n", escMD(shortlistLabel(&r)), fmtNumber(r.RunnerHoursPerWeek), shortlistShare(&r, total), escMD(shortlistNote(&r)))
 	}
 	_, _ = fmt.Fprintln(w)
 }

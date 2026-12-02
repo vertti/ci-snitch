@@ -49,3 +49,12 @@ func TestFormats_KeepTheBriefingsRegressionAndFailureDetail(t *testing.T) {
 	assert.Contains(t, out, "## Regressions and failures")
 	assert.Contains(t, out, "[REGRESSION]")
 }
+
+func TestMarkdown_AShortlistNoteWithAPipeStaysInItsCell(t *testing.T) {
+	result := shortlistOutputResult()
+	result.Shortlist[1].SlowerSince.CommitBranch = "main|next"
+
+	out := renderAll(t, result, false)["markdown"]
+
+	assert.Contains(t, out, `first on main\|next at aabbccdd |`)
+}
