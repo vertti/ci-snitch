@@ -73,16 +73,17 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 The table, markdown and briefing leave out failure, pipeline and step lines for a workflow or job with fewer than 20 runs in the window, where a rate or a median moves with a single run. A workflow with five to 19 runs still gets its failure line once three of them failed. JSON has every finding.
 
-## One workflow or job
+## One workflow, job or step
 
 ```bash
 ci-snitch show your-org/your-repo ci.yml
 ci-snitch show your-org/your-repo test --workflow ci.yml
+ci-snitch show your-org/your-repo "Set up Go"
 ```
 
 `show` takes a workflow by its exact name, its file, or a part of its name that no other workflow shares; several matches are listed and nothing is fetched. It prints the workflow's typical run, the successful run with the median wall-clock, as a waterfall of its jobs from their start and end times. Below it are the workflow's job groups, as the overview lists them, and its runs week by week from `--since`, the last week as long as what is left of the window.
 
-A name that matches no workflow is looked for among the jobs: its exact name, with or without matrix values, or else a part of one name that no other job shares. A job's matrix variants are one job: `show` lists them side by side, then its steps summed over them in successful runs, then its runs week by week, timed from the first variant's start to the last one's end. Finding a job fetches every workflow; `--workflow` names the one to look in, and is how a job name that several workflows share is told apart.
+A name that matches no workflow is looked for among the jobs and steps: a job's exact name, with or without matrix values, then a step's exact name, then a part of one job's name, then a part of one step's. A job's matrix variants are one job: `show` lists them side by side, then its steps summed over them in successful runs, then its runs week by week, timed from the first variant's start to the last one's end. A step is listed in every job it runs in, with its typical and slow time in successful runs, the share of those executions that took over twice its typical time, and its runner hours per week. Finding a job or step fetches every workflow; `--workflow` names the one to look in, and is how a job name that several workflows share is told apart.
 
 `show` takes the same flags as `analyze` except `--fail-on` and `--raw-output`, and prints `table`, `json` or `markdown`. It does not read the runs before the window.
 
