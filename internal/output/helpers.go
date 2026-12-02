@@ -342,10 +342,7 @@ func overviewShown(o *analyze.Overview) (rows []analyze.OverviewRow, rest analyz
 }
 
 func overviewLabel(r *analyze.OverviewRow) string {
-	if r.JobGroup == "" {
-		return r.Workflow
-	}
-	return r.Workflow + " / " + r.JobGroup
+	return jobLabel(r.Workflow, r.JobGroup)
 }
 
 // overviewLost says how much of the job time went into runs that did not
@@ -424,9 +421,10 @@ func writeShortlistMD(w io.Writer, rows []analyze.ShortlistRow, total float64) {
 	_, _ = fmt.Fprintln(w)
 }
 
-// writeOverviewMD prints the overview as a markdown table, with the queue
-// time of the rows that carry one when withQueue is set.
-func writeOverviewMD(w io.Writer, o *analyze.Overview, withQueue bool) {
+// writeOverviewMD prints the overview as a markdown table whose rows are
+// named under rowKind, with the queue time of the rows that carry one when
+// withQueue is set.
+func writeOverviewMD(w io.Writer, o *analyze.Overview, rowKind string, withQueue bool) {
 	_, _ = fmt.Fprintf(w, "## Where the time goes\n\n%s runner hours per week.", fmtNumber(o.RunnerHoursPerWeek))
 	if lost := overviewLost(o); lost != "" {
 		_, _ = fmt.Fprintf(w, " %s.", lost)
@@ -435,8 +433,8 @@ func writeOverviewMD(w io.Writer, o *analyze.Overview, withQueue bool) {
 	if withQueue {
 		queueHeader, queueRule, noQueue = " Queue |", "-------|", " - |"
 	}
-	_, _ = fmt.Fprintf(w, "\n\n| Workflow | Runs/week | Typical | Slow |%s Runner h/week | Share |\n", queueHeader)
-	_, _ = fmt.Fprintf(w, "|----------|-----------|---------|------|%s---------------|-------|\n", queueRule)
+	_, _ = fmt.Fprintf(w, "\n\n| %s | Runs/week | Typical | Slow |%s Runner h/week | Share |\n", rowKind, queueHeader)
+	_, _ = fmt.Fprintf(w, "|%s|-----------|---------|------|%s---------------|-------|\n", strings.Repeat("-", len(rowKind)+2), queueRule)
 	rows, rest := overviewShown(o)
 	for i := range rows {
 		queue := noQueue

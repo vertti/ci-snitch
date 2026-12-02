@@ -82,19 +82,89 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 		return analyze.AnalysisResult{}, err
 	}
 
-	targetWorkflows := 0
+	var targets []model.Workflow
 	for _, wf := range workflows {
 		if opts.Workflow == "" || wf.Name == opts.Workflow {
-			targetWorkflows++
+			targets = append(targets, wf)
 		}
 	}
-	if opts.Workflow != "" && targetWorkflows == 0 {
+	if opts.Workflow != "" && len(targets) == 0 {
 		return analyze.AnalysisResult{}, unknownWorkflowError(workflows, opts.Workflow)
 	}
 	if opts.Verbose {
-		s.Prog.Log("Found %d workflows (%d targeted)", len(workflows), targetWorkflows)
+		s.Prog.Log("Found %d workflows (%d targeted)", len(workflows), len(targets))
 	}
 
+	sc, err := s.scan(ctx, targets, opts, true)
+	if err != nil {
+		return analyze.AnalysisResult{}, err
+	}
+	pipelineDiags, filtered, allDetails := sc.diags, sc.filtered, sc.all
+
+	s.Prog.Status("Analyzing %d runs...", len(filtered))
+
+	// Run analysis
+	analyzeStart := time.Now()
+	engine := analyze.NewEngine(analyze.DefaultAnalyzers()...)
+	defaultBranch, branchDiags, err := s.defaultBranch(ctx)
+	if err != nil {
+		return analyze.AnalysisResult{}, err
+	}
+	pipelineDiags = append(pipelineDiags, branchDiags...)
+	engine.DefaultBranch = defaultBranch
+	workflowNames := make(map[int64]string, len(workflows))
+	for _, wf := range workflows {
+		workflowNames[wf.ID] = wf.Name
+	}
+	result := engine.RunWithLead(ctx, prepareLead(sc.lead, opts), filtered, allDetails, sc.rerunStats, workflowNames)
+	result.Meta.Repo = opts.Repo
+	result.Meta.Branch = opts.Branch
+	result.Meta.BranchCategory = opts.BranchCategory
+	result.Meta.Workflow = opts.Workflow
+	result.Meta.Since = opts.Since
+	result.Overview = analyze.BuildOverview(filtered, allDetails, workflowNames, opts.Since, windowEnd)
+	result.Shortlist = analyze.BuildShortlist(&result)
+	result.Meta.Incomplete = sc.incomplete
+	result.Meta.RetryAt = latestRetryTime(pipelineDiags)
+	result.Diagnostics = append(result.Diagnostics, pipelineDiags...)
+
+	// Summarize any jobs missing runner labels (GraphQL doesn't expose them).
+	// Emit a single aggregated diagnostic instead of one per workflow/batch.
+	if missing := countJobsMissingLabels(allDetails); missing > 0 {
+		result.Diagnostics = append(result.Diagnostics, diag.New(
+			diag.Info, diag.KindPartialData, "global",
+			fmt.Sprintf("runner labels unavailable for %d jobs (cost estimates use default 1x Linux rate)",
+				missing),
+		))
+	}
+
+	s.enrichRegressions(ctx, &result)
+	if err := ctx.Err(); err != nil {
+		return analyze.AnalysisResult{}, err
+	}
+
+	s.Prog.Done()
+	if opts.Verbose {
+		s.Prog.Log("Analyze: %s", time.Since(analyzeStart))
+	}
+
+	return result, nil
+}
+
+// scan is what the analyzers read: the window's runs, selected by the run
+// filters and without retried attempts, and the lead before the window.
+type scan struct {
+	lead       []model.RunDetail
+	all        []model.RunDetail
+	filtered   []model.RunDetail // successful first attempts unless failures are included
+	rerunStats map[int64]preprocess.RerunStats
+	incomplete []analyze.IncompleteWorkflow
+	diags      []diag.Diagnostic
+}
+
+// scan lists and hydrates the runs of workflows, and with withLead the runs
+// before the window that change-point detection reads.
+func (s *Service) scan(ctx context.Context, workflows []model.Workflow, opts *Options, withLead bool) (scan, error) {
 	// Diagnostics from fetch/hydrate/preprocess are collected here and attached
 	// to the result so every output format (JSON, LLM, ...) sees them — the CLI
 	// prints result.Diagnostics to stderr after the run.
@@ -103,10 +173,12 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// Phase 1: fetch run lists (cheap — paginated listing, no hydration)
 	allWfRuns, listDiags, err := s.fetchRunLists(ctx, workflows, opts)
 	if err != nil {
-		return analyze.AnalysisResult{}, err
+		return scan{}, err
 	}
 	pipelineDiags = append(pipelineDiags, listDiags...)
-	pipelineDiags = append(pipelineDiags, s.fetchLead(ctx, allWfRuns, opts)...)
+	if withLead {
+		pipelineDiags = append(pipelineDiags, s.fetchLead(ctx, allWfRuns, opts)...)
+	}
 
 	// Cache state is read once and shared by the budget and hydration
 	// phases — they previously each rebuilt it with repeated store queries.
@@ -115,13 +187,13 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 
 	// Estimate API cost and check rate limit budget
 	if err := s.checkRateBudget(ctx, totalRuns, uncachedRuns, points, opts); err != nil {
-		return analyze.AnalysisResult{}, err
+		return scan{}, err
 	}
 
 	// Phase 2: hydrate runs (expensive — 1 API call per uncached run)
 	allDetails, hydrateDiags, err := s.hydrateAll(ctx, allWfRuns, cache, opts.Verbose)
 	if err != nil {
-		return analyze.AnalysisResult{}, err
+		return scan{}, err
 	}
 	pipelineDiags = append(pipelineDiags, hydrateDiags...)
 	leadDetails, allDetails := splitAt(allDetails, opts.Since)
@@ -130,7 +202,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	s.Prog.Done()
 
 	if err := nothingToAnalyze(windowRuns, allDetails, hydrateDiags, opts); err != nil {
-		return analyze.AnalysisResult{}, err
+		return scan{}, err
 	}
 
 	// Apply run-selection filters (--branch-category, --branch) to the full
@@ -138,7 +210,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// cost all read allDetails, not just the duration series.
 	allDetails, err = applyRunFilters(allDetails, opts)
 	if err != nil {
-		return analyze.AnalysisResult{}, err
+		return scan{}, err
 	}
 
 	// Compute rerun stats before deduplication (needs to see all attempts)
@@ -168,55 +240,10 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 				len(allDetails)),
 		))
 	}
-
-	s.Prog.Status("Analyzing %d runs...", len(filtered))
-
-	// Run analysis
-	analyzeStart := time.Now()
-	engine := analyze.NewEngine(analyze.DefaultAnalyzers()...)
-	defaultBranch, branchDiags, err := s.defaultBranch(ctx)
-	if err != nil {
-		return analyze.AnalysisResult{}, err
-	}
-	pipelineDiags = append(pipelineDiags, branchDiags...)
-	engine.DefaultBranch = defaultBranch
-	workflowNames := make(map[int64]string, len(workflows))
-	for _, wf := range workflows {
-		workflowNames[wf.ID] = wf.Name
-	}
-	result := engine.RunWithLead(ctx, prepareLead(leadDetails, opts), filtered, allDetails, rerunStats, workflowNames)
-	result.Meta.Repo = opts.Repo
-	result.Meta.Branch = opts.Branch
-	result.Meta.BranchCategory = opts.BranchCategory
-	result.Meta.Workflow = opts.Workflow
-	result.Meta.Since = opts.Since
-	result.Overview = analyze.BuildOverview(filtered, allDetails, workflowNames, opts.Since, windowEnd)
-	result.Shortlist = analyze.BuildShortlist(&result)
-	result.Meta.Incomplete = incomplete
-	result.Meta.RetryAt = latestRetryTime(pipelineDiags)
-	result.Diagnostics = append(result.Diagnostics, pipelineDiags...)
-
-	// Summarize any jobs missing runner labels (GraphQL doesn't expose them).
-	// Emit a single aggregated diagnostic instead of one per workflow/batch.
-	if missing := countJobsMissingLabels(allDetails); missing > 0 {
-		result.Diagnostics = append(result.Diagnostics, diag.New(
-			diag.Info, diag.KindPartialData, "global",
-			fmt.Sprintf("runner labels unavailable for %d jobs (cost estimates use default 1x Linux rate)",
-				missing),
-		))
-	}
-
-	s.enrichRegressions(ctx, &result)
-	if err := ctx.Err(); err != nil {
-		return analyze.AnalysisResult{}, err
-	}
-
-	s.Prog.Done()
-	if opts.Verbose {
-		s.Prog.Log("Analyze: %s", time.Since(analyzeStart))
-	}
-
-	return result, nil
+	return scan{
+		lead: leadDetails, all: allDetails, filtered: filtered, rerunStats: rerunStats,
+		incomplete: incomplete, diags: pipelineDiags,
+	}, nil
 }
 
 // defaultBranch reads the repository's default branch. A failed request is
@@ -525,9 +552,6 @@ func (s *Service) fetchRunLists(ctx context.Context, workflows []model.Workflow,
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(4)
 	for _, wf := range workflows {
-		if opts.Workflow != "" && wf.Name != opts.Workflow {
-			continue
-		}
 		g.Go(func() error {
 			s.Prog.Status("Listing %q...", wf.Name)
 			runs, fetchWarnings, err := s.Client.FetchRuns(gctx, wf.ID, opts.Since, opts.Branch)

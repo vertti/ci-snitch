@@ -19,18 +19,24 @@ type Options struct {
 	RawOutputPath string // if set, write full JSON to this file instead of embedding
 }
 
+const (
+	formatTable    = "table"
+	formatJSON     = "json"
+	formatMarkdown = "markdown"
+)
+
 // Get returns a formatter by name. Supported: "json", "table", "markdown"/"md", "llm".
 // Returns the formatter and true if the name was recognized, or the table
 // formatter and false for unknown names.
 func Get(name string, opts Options) (Formatter, bool) {
 	switch name {
-	case "json":
+	case formatJSON:
 		return JSONFormatter{}, true
-	case "markdown", "md":
+	case formatMarkdown, "md":
 		return MarkdownFormatter{Verbose: opts.Verbose}, true
 	case "llm":
 		return LLMFormatter{RawOutputPath: opts.RawOutputPath}, true
-	case "table":
+	case formatTable:
 		return TableFormatter{Verbose: opts.Verbose}, true
 	default:
 		return TableFormatter{Verbose: opts.Verbose}, false
