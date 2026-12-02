@@ -31,12 +31,16 @@ func shortlistResult() *AnalysisResult {
 			{Name: "Run tests", Total: Duration(60 * time.Hour), PctOfJobTime: 30},
 			{Name: "Checkout", Total: Duration(2 * time.Hour), PctOfJobTime: 1},
 		},
-		PushWait: &PushWait{Pushes: 200, Last: []PushWaitLast{{Workflow: "CI", Pushes: 150, PctOfPushes: 75, Lead: Duration(2 * time.Minute)}}},
+		PushWait: &PushWait{Pushes: 200, Last: []PushWaitLast{{Workflow: "CI", Pushes: 150, PctOfPushes: 75, Lead: Duration(2 * time.Minute), workflowID: 1}}},
 		Overview: &Overview{
 			Weeks: 2, RunnerHoursPerWeek: 100,
 			Rows:      []OverviewRow{{Workflow: "CI", RunnerHoursPerWeek: 80}, {Workflow: "Deploy", RunnerHoursPerWeek: 20}},
 			Cancelled: OverviewShare{RunnerHoursPerWeek: 4},
-			failed:    []workflowHours{{workflow: "Deploy", hoursPerWeek: 6}, {workflow: "CI", hoursPerWeek: 0.5}},
+			until:     end,
+			workflows: []workflowHours{
+				{id: 1, workflow: "CI", hoursPerWeek: 80, failedPerWeek: 0.5},
+				{id: 2, workflow: "Deploy", hoursPerWeek: 20, failedPerWeek: 6},
+			},
 		},
 	}
 }
@@ -73,4 +77,41 @@ func TestShortlist_LeavesOutWhatCostsUnderOnePercent(t *testing.T) {
 
 func TestShortlist_IsEmptyWithoutAnOverview(t *testing.T) {
 	assert.Nil(t, BuildShortlist(&AnalysisResult{}))
+}
+
+func lastToFinish(t *testing.T, rows []ShortlistRow) ShortlistRow {
+	t.Helper()
+	for _, row := range rows {
+		if row.Kind == ShortlistLastToFinish {
+			return row
+		}
+	}
+	require.Fail(t, "no last_to_finish row")
+	return ShortlistRow{}
+}
+
+func TestShortlist_TheLastToFinishCountsItsWholeWorkflowThoughTheOverviewFoldedIt(t *testing.T) {
+	result := shortlistResult()
+	result.Overview.Rows = []OverviewRow{{Workflow: "Deploy", RunnerHoursPerWeek: 20}}
+
+	assert.InDelta(t, 80, lastToFinish(t, BuildShortlist(result)).RunnerHoursPerWeek, 0.001)
+}
+
+func TestShortlist_TheLastToFinishCountsOnlyItsOwnWorkflowWhenTwoShareAName(t *testing.T) {
+	result := shortlistResult()
+	result.Overview.workflows[1].workflow = "CI"
+	result.Overview.workflows = append(result.Overview.workflows, workflowHours{id: 3, workflow: "CI", hoursPerWeek: 50})
+
+	assert.InDelta(t, 80, lastToFinish(t, BuildShortlist(result)).RunnerHoursPerWeek, 0.001)
+}
+
+func TestShortlist_ARegressionCostsPerWeekUpToTheEndOfTheScanNotItsNewestRun(t *testing.T) {
+	result := shortlistResult()
+	result.Meta.TimeRange[1] = result.Meta.TimeRange[1].AddDate(0, 0, -6)
+
+	for _, row := range BuildShortlist(result) {
+		if row.Kind == ShortlistRegression {
+			assert.InDelta(t, 1.67, row.RunnerHoursPerWeek, 0.01)
+		}
+	}
 }

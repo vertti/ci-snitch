@@ -282,5 +282,7 @@ func TestBuildOverview_KeepsEachWorkflowsTimeInFailedRunsForTheShortlist(t *test
 
 	o := BuildOverview(successful, all, names, overviewStart, overviewEnd)
 
-	assert.Equal(t, []workflowHours{{workflow: "CI", hoursPerWeek: 0.5}}, o.failed)
+	require.Len(t, o.workflows, 3)
+	assert.Equal(t, workflowHours{id: 1, workflow: "CI", hoursPerWeek: 7, failedPerWeek: 0.5}, o.workflows[0])
+	assert.Equal(t, overviewEnd, o.until)
 }

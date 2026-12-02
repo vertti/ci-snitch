@@ -52,12 +52,11 @@ func BuildShortlist(result *AnalysisResult) []ShortlistRow {
 	if o == nil {
 		return nil
 	}
-	end := result.Meta.TimeRange[1]
 	rows := slices.Concat(
 		stepRows(result.StepTotals, result.Findings, o.Weeks),
 		lastToFinishRows(result.PushWait, o),
 		failedRows(o),
-		regressionRows(result.Findings, end),
+		regressionRows(result.Findings, o.until),
 	)
 	if o.Cancelled.RunnerHoursPerWeek > 0 {
 		rows = append(rows, ShortlistRow{Kind: ShortlistCancelledRuns, RunnerHoursPerWeek: o.Cancelled.RunnerHoursPerWeek})
@@ -105,9 +104,9 @@ func lastToFinishRows(wait *PushWait, o *Overview) []ShortlistRow {
 	}
 	last := wait.Last[0]
 	var hours float64
-	for _, row := range o.Rows {
-		if row.Workflow == last.Workflow {
-			hours += row.RunnerHoursPerWeek
+	for _, w := range o.workflows {
+		if w.id == last.workflowID {
+			hours = w.hoursPerWeek
 		}
 	}
 	return []ShortlistRow{{
@@ -118,8 +117,10 @@ func lastToFinishRows(wait *PushWait, o *Overview) []ShortlistRow {
 
 func failedRows(o *Overview) []ShortlistRow {
 	var rows []ShortlistRow
-	for _, f := range o.failed {
-		rows = append(rows, ShortlistRow{Kind: ShortlistFailedRuns, Workflow: f.workflow, RunnerHoursPerWeek: f.hoursPerWeek})
+	for _, w := range o.workflows {
+		if w.failedPerWeek > 0 {
+			rows = append(rows, ShortlistRow{Kind: ShortlistFailedRuns, Workflow: w.workflow, RunnerHoursPerWeek: w.failedPerWeek})
+		}
 	}
 	return rows
 }
