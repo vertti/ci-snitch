@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 
@@ -78,7 +79,7 @@ func weekRow(workflowID int64, successful, all []model.RunDetail, start, end tim
 	durations := wallClock[overviewKey{workflowID: workflowID}]
 	slices.Sort(durations)
 	row := WeekRow{
-		Start: start, Days: int(end.Sub(start).Round(24*time.Hour) / (24 * time.Hour)),
+		Start: start, Days: int(math.Ceil(end.Sub(start).Hours() / 24)),
 		Typical: Duration(percentile(durations, 50)), Slow: Duration(percentile(durations, 95)),
 		RunnerHours: sums.total.Hours(),
 	}
