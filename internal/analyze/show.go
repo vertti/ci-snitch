@@ -200,8 +200,10 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 	var jobTime time.Duration
 	for _, jobs := range jobsOf(successful, job, succeededIn(inWindow)) {
 		for _, j := range jobs {
-			shardTimed[j.Name] = append(shardTimed[j.Name], j.Duration())
-			jobTime += j.Duration()
+			if timed(j) {
+				shardTimed[j.Name] = append(shardTimed[j.Name], j.Duration())
+				jobTime += j.Duration()
+			}
 			for k := range j.Steps {
 				if st := &j.Steps[k]; !st.StartedAt.IsZero() && st.Conclusion != conclusionSkipped {
 					steps[st.Name] = append(steps[st.Name], st.Duration())
@@ -230,7 +232,7 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 }
 
 // jobsOf is, per run that passes keep, its jobs named job without matrix
-// values that ran; runs where none ran are left out.
+// values that started; runs where none started are left out.
 func jobsOf(details []model.RunDetail, job string, keep func(*model.WorkflowRun) bool) [][]*model.Job {
 	var out [][]*model.Job
 	for i := range details {
@@ -240,7 +242,7 @@ func jobsOf(details []model.RunDetail, job string, keep func(*model.WorkflowRun)
 		var jobs []*model.Job
 		for k := range details[i].Jobs {
 			j := &details[i].Jobs[k]
-			if j.Conclusion != conclusionSkipped && j.Duration() > 0 && JobBase(j.Name) == job {
+			if j.Conclusion != conclusionSkipped && !j.StartedAt.IsZero() && JobBase(j.Name) == job {
 				jobs = append(jobs, j)
 			}
 		}
@@ -251,22 +253,31 @@ func jobsOf(details []model.RunDetail, job string, keep func(*model.WorkflowRun)
 	return out
 }
 
+// timed reports a job whose start and end are both known.
+func timed(j *model.Job) bool {
+	return !j.StartedAt.IsZero() && !j.CompletedAt.IsZero()
+}
+
 func succeededIn(inWindow func(*model.WorkflowRun) bool) func(*model.WorkflowRun) bool {
 	return func(run *model.WorkflowRun) bool { return run.Conclusion == conclusionSuccess && inWindow(run) }
 }
 
-// span is the time from the first of jobs' starts to the last of their ends.
-func span(jobs []*model.Job) time.Duration {
-	start, end := jobs[0].StartedAt, jobs[0].CompletedAt
-	for _, j := range jobs[1:] {
-		if j.StartedAt.Before(start) {
+// span is the time from the first of jobs' starts to the last of their
+// ends, over the jobs that are timed; false when none is.
+func span(jobs []*model.Job) (time.Duration, bool) {
+	var start, end time.Time
+	for _, j := range jobs {
+		if !timed(j) {
+			continue
+		}
+		if start.IsZero() || j.StartedAt.Before(start) {
 			start = j.StartedAt
 		}
 		if j.CompletedAt.After(end) {
 			end = j.CompletedAt
 		}
 	}
-	return end.Sub(start)
+	return max(0, end.Sub(start)), !start.IsZero()
 }
 
 func jobWeekRow(job string, successful, all []model.RunDetail, start, end time.Time, workflowID int64) WeekRow {
@@ -283,11 +294,21 @@ func jobWeekRow(job string, successful, all []model.RunDetail, start, end time.T
 	}
 	var spans []time.Duration
 	for _, jobs := range jobsOf(successful, job, succeededIn(inWeek)) {
-		spans = append(spans, span(jobs))
+		if d, ok := span(jobs); ok {
+			spans = append(spans, d)
+		}
 	}
 	slices.Sort(spans)
 	row.Typical, row.Slow, row.RunnerHours = Duration(percentile(spans, 50)), Duration(percentile(spans, 95)), runnerTime.Hours()
 	return row
+}
+
+// share is part as a percentage of whole, and 0 of nothing.
+func share(part, whole time.Duration) float64 {
+	if whole == 0 {
+		return 0
+	}
+	return 100 * float64(part) / float64(whole)
 }
 
 // jobStepRows ranks step names by their total time.
@@ -301,7 +322,7 @@ func jobStepRows(steps map[string][]time.Duration, jobTime time.Duration) []Step
 		}
 		rows = append(rows, StepRow{
 			Name: name, Runs: len(durations), Typical: Duration(percentile(durations, 50)), Slow: Duration(percentile(durations, 95)),
-			PctOfJobTime: 100 * float64(totals[name]) / float64(jobTime),
+			PctOfJobTime: share(totals[name], jobTime),
 		})
 	}
 	slices.SortFunc(rows, func(a, b StepRow) int {

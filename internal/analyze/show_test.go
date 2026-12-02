@@ -160,3 +160,24 @@ func TestJobBase(t *testing.T) {
 		assert.Equal(t, want, JobBase(name), name)
 	}
 }
+
+func TestBuildJobView_AJobThatStartedCountsWhateverItsTimestamps(t *testing.T) {
+	timed := overviewRun(1, "success", 0, overviewJob{"build", 0, time.Minute})
+	instant := overviewRun(1, "success", 1, overviewJob{"build", 0, 0})
+	unfinished := overviewRun(1, "success", 2, overviewJob{"build", 0, time.Minute})
+	unfinished.Jobs[0].CompletedAt = time.Time{}
+	for _, rd := range []*model.RunDetail{&timed, &instant, &unfinished} {
+		at := rd.Jobs[0].StartedAt
+		rd.Jobs[0].Steps = []model.Step{{Name: "echo", Conclusion: "success", StartedAt: at, CompletedAt: at}}
+	}
+	details := []model.RunDetail{timed, instant, unfinished}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Shards, 1)
+	assert.Equal(t, 3, v.Shards[0].Runs)
+	assert.Equal(t, 3, v.Weeks[0].Runs)
+	require.Len(t, v.Steps, 1)
+	assert.Equal(t, 3, v.Steps[0].Runs)
+	assert.Equal(t, Duration(30*time.Second), v.Shards[0].Typical, "timed over the runs whose job has both timestamps: 0 and 1 minute")
+}
