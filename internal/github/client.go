@@ -288,40 +288,10 @@ func (c *Client) fetchRunsWindow(ctx context.Context, workflowID int64, start, e
 			break
 		}
 
-		if err := c.waitForRateReset(ctx, resp); err != nil {
-			return all, warnings, err
-		}
-
 		opts.Page = resp.NextPage
 	}
 
 	return all, warnings, nil
-}
-
-// restRateFloor is the remaining-call low-water mark below which paginated
-// REST loops sleep until the pool resets, leaving headroom for other
-// consumers of the same token.
-const restRateFloor = 100
-
-// waitForRateReset sleeps until the REST rate limit resets when the pool is
-// nearly exhausted. Returns early with ctx.Err() on cancellation.
-func (c *Client) waitForRateReset(ctx context.Context, resp *gh.Response) error {
-	remaining := resp.Rate.Remaining
-	if remaining >= restRateFloor {
-		return nil
-	}
-	wait := time.Until(resp.Rate.Reset.Time)
-	if wait <= 0 {
-		return nil
-	}
-	c.log("Rate limit low, sleeping until reset",
-		"remaining", remaining, "wait", wait.Round(time.Second))
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(wait):
-		return nil
-	}
 }
 
 // defaultWorkers is the number of goroutines dispatching job-fetch work.
@@ -356,10 +326,6 @@ func (c *Client) FetchJobs(ctx context.Context, runID int64) ([]model.Job, error
 
 		if resp.NextPage == 0 {
 			break
-		}
-
-		if err := c.waitForRateReset(ctx, resp); err != nil {
-			return all, err
 		}
 
 		opts.Page = resp.NextPage

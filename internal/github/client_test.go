@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -547,4 +548,27 @@ func TestDefaultBranch_ReadsItFromTheRepository(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "trunk", branch)
+}
+
+func TestFetchJobs_NextPageDoesNotWaitForALowRateLimit(t *testing.T) {
+	data, err := os.ReadFile("testdata/list_jobs.json")
+	require.NoError(t, err)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo/actions/runs/200000/jobs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-RateLimit-Remaining", "50")
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+		if r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", `<https://api.github.com/repositories/1/actions/runs/200000/jobs?page=2>; rel="next"`)
+		}
+		_, _ = w.Write(data)
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	jobs, err := testClient(t, mux).FetchJobs(ctx, 200000)
+
+	require.NoError(t, err)
+	assert.Len(t, jobs, 4)
 }
