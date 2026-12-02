@@ -259,11 +259,9 @@ func compactResult(result *analyze.AnalysisResult) analyze.AnalysisResult {
 			filtered = append(filtered, f)
 		}
 	}
-	return analyze.AnalysisResult{
-		Findings:    filtered,
-		Diagnostics: result.Diagnostics,
-		Meta:        result.Meta,
-	}
+	compact := *result
+	compact.Findings = filtered
+	return compact
 }
 
 // failingStepHeadline summarizes the failure pattern.

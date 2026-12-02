@@ -331,6 +331,56 @@ Time per step name, summed over every workflow, job and conclusion. Share is of 
       100
     ],
     "since": "0001-01-01T00:00:00Z"
+  },
+  "step_totals": [
+    {
+      "name": "docker build",
+      "total": "2h5m0s",
+      "runs": 50,
+      "jobs": 1,
+      "workflows": 1,
+      "pct_of_job_time": 50
+    },
+    {
+      "name": "Checkout",
+      "total": "4m0s",
+      "runs": 150,
+      "jobs": 3,
+      "workflows": 2,
+      "pct_of_job_time": 1.6
+    }
+  ],
+  "overview": {
+    "weeks": 4.4,
+    "runner_hours_per_week": 0.9,
+    "rows": [
+      {
+        "workflow": "CI",
+        "job_group": "build",
+        "runs_per_week": 11.3,
+        "typical": "3m0s",
+        "slow": "4m0s",
+        "runner_hours_per_week": 0.6,
+        "pct_of_job_time": 62
+      },
+      {
+        "workflow": "CI",
+        "job_group": "test",
+        "runs_per_week": 11.3,
+        "typical": "2m0s",
+        "slow": "3m0s",
+        "runner_hours_per_week": 0.3,
+        "pct_of_job_time": 38
+      }
+    ],
+    "cancelled": {
+      "runner_hours_per_week": 0,
+      "pct_of_job_time": 0
+    },
+    "failed": {
+      "runner_hours_per_week": 0.1,
+      "pct_of_job_time": 9
+    }
   }
 }
 ```

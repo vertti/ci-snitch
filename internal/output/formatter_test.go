@@ -1139,3 +1139,21 @@ func TestFormats_AFoldedStepRegressionSaysInHowManyOtherJobsTheStepGotSlower(t *
 		assert.Contains(t, buf.String(), "CI / build › Upload logs (and 2 other jobs)", name)
 	}
 }
+
+func TestCompactResult_KeepsEveryResultLevelList(t *testing.T) {
+	result := analyze.AnalysisResult{
+		Reliability: []analyze.WorkflowReliability{{Workflow: "CI"}},
+		StepTotals:  []analyze.StepTotal{{Name: "build"}},
+		Overview:    &analyze.Overview{},
+		PushWait:    &analyze.PushWait{},
+		Shortlist:   []analyze.ShortlistRow{{Step: "build"}},
+	}
+
+	compact := compactResult(&result)
+
+	assert.Equal(t, result.Reliability, compact.Reliability)
+	assert.Equal(t, result.StepTotals, compact.StepTotals)
+	assert.Same(t, result.Overview, compact.Overview)
+	assert.Same(t, result.PushWait, compact.PushWait)
+	assert.Equal(t, result.Shortlist, compact.Shortlist)
+}
