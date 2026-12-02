@@ -163,3 +163,18 @@ func TestShow_AJobNamesOnlyItsOwnWorkflowAsMissingRunDetails(t *testing.T) {
 	require.True(t, ok)
 	assert.Empty(t, jv.Meta.Incomplete, "CI's missing run is not the lint job's")
 }
+
+func TestShow_AJobIsNotMissingTheRunsOfAnotherWorkflowWithItsWorkflowsName(t *testing.T) {
+	f := twoWorkflowsWithABuild()
+	f.workflows[1].Name = "CI"
+	f.details = f.details[:1]
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "build")
+
+	require.NoError(t, err)
+	jv, ok := v.(*analyze.JobView)
+	require.True(t, ok)
+	assert.Equal(t, []int64{1}, jv.Meta.WorkflowIDs)
+	assert.Empty(t, jv.Meta.Incomplete, "the other CI's run is missing, not this one's")
+}

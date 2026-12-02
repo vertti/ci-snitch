@@ -522,7 +522,7 @@ func incompleteWorkflows(listed []workflowRuns, details []model.RunDetail, categ
 			}
 		}
 		if n < inScope {
-			incomplete = append(incomplete, analyze.IncompleteWorkflow{Workflow: wr.wf.Name, Hydrated: n, Listed: inScope})
+			incomplete = append(incomplete, analyze.IncompleteWorkflow{WorkflowID: wr.wf.ID, Workflow: wr.wf.Name, Hydrated: n, Listed: inScope})
 		}
 	}
 	slices.SortFunc(incomplete, func(a, b analyze.IncompleteWorkflow) int {

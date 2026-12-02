@@ -96,7 +96,7 @@ func showMeta(opts *Options, wf model.Workflow, windowEnd time.Time, weeks []ana
 	}
 	var incomplete []analyze.IncompleteWorkflow
 	for _, w := range sc.incomplete {
-		if w.Workflow == wf.Name {
+		if w.WorkflowID == wf.ID {
 			incomplete = append(incomplete, w)
 		}
 	}
