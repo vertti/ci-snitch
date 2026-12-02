@@ -207,6 +207,9 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	}
 
 	s.enrichRegressions(ctx, &result)
+	if err := ctx.Err(); err != nil {
+		return analyze.AnalysisResult{}, err
+	}
 
 	s.Prog.Done()
 	if opts.Verbose {
