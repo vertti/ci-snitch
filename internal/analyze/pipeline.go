@@ -150,11 +150,11 @@ func analyzePipeline(wfName string, details []model.RunDetail) *Finding {
 		}
 	}
 
-	// Build ordered stage list from the most common run pattern
-	// Use the run with the most jobs as the representative
+	// The newest of the runs with the most jobs stands for the stage order.
 	var bestRun model.RunDetail
 	for i := range details {
-		if len(details[i].Jobs) > len(bestRun.Jobs) {
+		d := &details[i]
+		if cmp.Or(cmp.Compare(len(d.Jobs), len(bestRun.Jobs)), d.Run.CreatedAt.Compare(bestRun.Run.CreatedAt), cmp.Compare(d.Run.ID, bestRun.Run.ID)) > 0 {
 			bestRun = details[i]
 		}
 	}

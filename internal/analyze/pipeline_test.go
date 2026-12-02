@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -186,4 +187,35 @@ func TestDetectStages_ShortJobThenLaterJobSplits(t *testing.T) {
 func TestPipelineDetail_Type(t *testing.T) {
 	d := PipelineDetail{}
 	assert.Equal(t, "pipeline", d.DetailType())
+}
+
+func TestPipelineAnalyzer_StagesFollowTheNewestRunWhateverTheInputOrder(t *testing.T) {
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	var runs []model.RunDetail
+	for i := range 20 {
+		start := base.Add(time.Duration(i) * time.Hour)
+		buildStart, testStart := start, start.Add(time.Minute)
+		if i >= 10 {
+			testStart, buildStart = start, start.Add(2*time.Minute)
+		}
+		runs = append(runs, model.RunDetail{
+			Run: model.WorkflowRun{ID: int64(i + 1), WorkflowID: 1, Status: "completed", Conclusion: "success", CreatedAt: start, StartedAt: start, UpdatedAt: start.Add(3 * time.Minute)},
+			Jobs: []model.Job{
+				{Name: "build", StartedAt: buildStart, CompletedAt: buildStart.Add(time.Minute)},
+				{Name: "test", StartedAt: testStart, CompletedAt: testStart.Add(2 * time.Minute)},
+			},
+		})
+	}
+	firstStage := func(details []model.RunDetail) string {
+		findings, err := PipelineAnalyzer{}.Analyze(context.Background(), &AnalysisContext{Details: details, WorkflowNames: map[int64]string{1: "CI"}})
+		require.NoError(t, err)
+		require.Len(t, findings, 1)
+		d, ok := findings[0].Detail.(PipelineDetail)
+		require.True(t, ok)
+		return d.Stages[0].Name
+	}
+
+	assert.Equal(t, "test", firstStage(runs))
+	slices.Reverse(runs)
+	assert.Equal(t, "test", firstStage(runs))
 }
