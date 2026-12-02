@@ -80,10 +80,9 @@ func enoughRuns(f *analyze.Finding) bool {
 	return true
 }
 
-// groupByType splits findings into typed buckets, without the series that
-// have too few runs to print.
-// groupByType splits the findings the human formats print; end is when the
-// scanned runs end.
+// groupByType splits the findings the human formats print into typed
+// buckets, without the series that have too few runs to print; end is when
+// the scanned runs end.
 func groupByType(findings []analyze.Finding, end time.Time) groupedFindings {
 	var g groupedFindings
 	for _, f := range findings {

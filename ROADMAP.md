@@ -501,9 +501,10 @@ New numbers are computed once in `internal/analyze` as result-level lists, besid
 - The waiting a speedup saves is min(speedup, lead over the next workflow).
 - As shipped: re-run attempts and skipped runs are not part of a push, and a push with a cancelled run does not count. Also left out are pushes with a run that never got a job (a fork's pull request nobody approved) or whose job list was cut off, and pushes that started before the window; a run ends when its last job does. Private sample 877 pushes, p50 5m23s, p90 6m57s, one workflow last on 81% with 57 s; cli/cli 115 pushes, 6m42s and 8m04s, one workflow last on 98% with 3m42s.
 
-### S10. `shortlist` replaces the triage header and Priority Findings [M]
+### S10. `shortlist` replaces the triage header and Priority Findings [M] ✅ done (#287, #288)
 - Every cause with waiting hours and runner hours per week, ranked; the formats print the first five. Sources at this point: job regressions, step regressions, and failing workflows by the job time in their failed runs and extra attempts. Phase D adds more.
 - After S11, whose lead the waiting column needs.
+- As shipped: ranked by runner hours per week, with waiting as a note on the workflow that ends last on pushes (at most its lead over the next workflow). Rows are the five largest steps, that workflow, each workflow's time in failed runs, time in cancelled runs, and job regressions, each at 1% of all runner time or more. A step that got slower carries the date and commit of its largest step regression. Extra attempts are not a row.
 
 ### Phase C: drill-down
 
