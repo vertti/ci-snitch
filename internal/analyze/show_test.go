@@ -207,3 +207,18 @@ func TestBuildJobView_AStepShareCountsOnlyTheStepsOfTimedJobs(t *testing.T) {
 	assert.Equal(t, 2, v.Steps[0].Runs)
 	assert.InDelta(t, 100, v.Steps[0].PctOfJobTime, 0.001)
 }
+
+func TestBuildJobView_AJobWithoutAStartCountsWhenAStepOfItStarted(t *testing.T) {
+	rd := overviewRun(1, "success", 0, overviewJob{"build", 0, time.Minute})
+	j := &rd.Jobs[0]
+	j.Steps = []model.Step{{Name: "checkout", Conclusion: "success", StartedAt: j.StartedAt, CompletedAt: j.CompletedAt}}
+	j.StartedAt, j.CompletedAt = time.Time{}, time.Time{}
+	details := []model.RunDetail{rd}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Shards, 1)
+	assert.Equal(t, 1, v.Shards[0].Runs)
+	require.Len(t, v.Steps, 1)
+	assert.Equal(t, 1, v.Steps[0].Runs)
+}
