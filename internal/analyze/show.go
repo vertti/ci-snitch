@@ -171,13 +171,33 @@ type StepRow struct {
 // and the called job of a reusable workflow alike; a name made of matrix
 // values alone stays.
 func JobBase(name string) string {
-	parts := strings.Split(name, " / ")
+	parts := callPath(name)
 	for i, part := range parts {
 		if base, _ := preprocess.ParseMatrixJobName(part); base != "" {
 			parts[i] = base
 		}
 	}
 	return strings.Join(parts, " / ")
+}
+
+// callPath splits a job's name at the " / " between a reusable workflow's
+// caller and the job it calls, but not inside matrix values.
+func callPath(name string) []string {
+	var parts []string
+	depth, from := 0, 0
+	for i := 0; i < len(name); i++ {
+		switch {
+		case name[i] == '(':
+			depth++
+		case name[i] == ')' && depth > 0:
+			depth--
+		case depth == 0 && strings.HasPrefix(name[i:], " / "):
+			parts = append(parts, name[from:i])
+			from = i + len(" / ")
+			i = from - 1
+		}
+	}
+	return append(parts, name[from:])
 }
 
 // BuildJobView describes the jobs of wf whose name without matrix values is

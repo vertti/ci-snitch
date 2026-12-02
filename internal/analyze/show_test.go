@@ -181,3 +181,8 @@ func TestBuildJobView_AJobThatStartedCountsWhateverItsTimestamps(t *testing.T) {
 	assert.Equal(t, 3, v.Steps[0].Runs)
 	assert.Equal(t, Duration(30*time.Second), v.Shards[0].Typical, "timed over the runs whose job has both timestamps: 0 and 1 minute")
 }
+
+func TestJobBase_ASlashInsideMatrixValuesIsNotACallerBoundary(t *testing.T) {
+	assert.Equal(t, "test", JobBase("test (linux / amd64)"))
+	assert.Equal(t, "caller / test", JobBase("caller (a / b) / test (linux / arm64)"))
+}
