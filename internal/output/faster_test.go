@@ -84,3 +84,24 @@ func TestFormats_FiveSpeedupsAtMostTheLargestSavingFirst(t *testing.T) {
 		assert.Less(t, strings.Index(out, "speedup-f"), strings.Index(out, "speedup-b"), name)
 	}
 }
+
+func TestFormats_ASpeedupLineGivesTheChangeBetweenTheLevelsItPrints(t *testing.T) {
+	result := fasterResult()
+	d, _ := result.Findings[0].Detail.(analyze.ChangePointDetail)
+	d.BeforeMean, d.PctChange, d.CurrentLevel = dur(20*time.Minute), -80, dur(7*time.Minute)
+	result.Findings[0].Detail = d
+
+	for name, out := range renderAll(t, result, false) {
+		assert.Contains(t, out, "-30% (10m -> 7m)", name)
+	}
+}
+
+func TestFormats_AMinorSpeedupIsNotPrintedEvenVerbose(t *testing.T) {
+	result := fasterResult()
+	result.Findings = append(result.Findings,
+		shift("a-bit-faster", analyze.CategoryMinor, analyze.DirectionSpeedup, 2, 10*time.Minute, 595*time.Second, 40))
+
+	for name, out := range renderAll(t, result, true) {
+		assert.NotContains(t, out, "a-bit-faster", name)
+	}
+}

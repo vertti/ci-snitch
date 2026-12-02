@@ -469,35 +469,6 @@ func TestProgress_NonTTYWritesLines(t *testing.T) {
 	assert.NotContains(t, string(out), "\033[", "no ANSI escapes on a non-TTY")
 }
 
-func TestMarkdownFormatter_SpeedupArrow(t *testing.T) {
-	result := analyze.AnalysisResult{
-		Findings: []analyze.Finding{
-			{
-				Type: "changepoint", Severity: analyze.SeverityWarning,
-				Detail: analyze.ChangePointDetail{
-					JobName: "deploy", ChangeIdx: 10,
-					BeforeMean: dur(10 * time.Minute), AfterMean: dur(7 * time.Minute),
-					PctChange: -30, Direction: analyze.DirectionSpeedup,
-					PValue: 0.01, CommitSHA: "11223344aabbccdd",
-					Date: time.Date(2026, 4, 2, 0, 0, 0, 0, time.UTC),
-				},
-			},
-		},
-		Meta: analyze.ResultMeta{
-			TotalRuns: 50,
-			TimeRange: [2]time.Time{time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)},
-		},
-	}
-
-	var buf bytes.Buffer
-	err := MarkdownFormatter{}.Format(&buf, &result)
-	require.NoError(t, err)
-
-	out := buf.String()
-	assert.Contains(t, out, "▼")
-	assert.NotContains(t, out, "speedup")
-}
-
 func TestLLMFormatter_AllSections(t *testing.T) {
 	var buf bytes.Buffer
 	err := LLMFormatter{}.Format(&buf, richTestResult())

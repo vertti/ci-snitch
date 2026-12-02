@@ -123,10 +123,6 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 }
 
 func mdWriteChangePointLine(w io.Writer, d *analyze.ChangePointDetail) {
-	icon := "▲"
-	if d.Direction == analyze.DirectionSpeedup {
-		icon = "▼"
-	}
 	span := ""
 	if d.Slowdowns > 1 {
 		span = fmt.Sprintf(", over %d slowdowns", d.Slowdowns)
@@ -135,8 +131,8 @@ func mdWriteChangePointLine(w io.Writer, d *analyze.ChangePointDetail) {
 	if note := sinceNote(d); note != "" {
 		at = note
 	}
-	_, _ = fmt.Fprintf(w, "- **%s %+.0f%%** in `%s` %s — %s -> %s (%s, %d runs after%s)\n",
-		icon, d.PctChange, changePointLabel(d), at,
+	_, _ = fmt.Fprintf(w, "- **▲ %+.0f%%** in `%s` %s — %s -> %s (%s, %d runs after%s)\n",
+		d.PctChange, changePointLabel(d), at,
 		fmtDur(d.BeforeMean), fmtDur(d.AfterMean),
 		d.Persistence, d.PostChangeRuns, span)
 }

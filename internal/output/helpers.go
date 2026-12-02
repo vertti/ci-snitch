@@ -91,13 +91,10 @@ func groupByType(findings []analyze.Finding, end time.Time) groupedFindings {
 			continue
 		}
 		if d, ok := f.Detail.(analyze.ChangePointDetail); ok && f.Type == analyze.TypeChangepoint {
-			switch d.Category {
-			case analyze.CategoryReverted:
-				continue
-			case analyze.CategorySpeedup:
-				if !d.Date.Before(end.Add(-speedupsShownFor)) {
-					g.Speedups = append(g.Speedups, f)
-				}
+			if d.Category == analyze.CategorySpeedup && !d.Date.Before(end.Add(-speedupsShownFor)) {
+				g.Speedups = append(g.Speedups, f)
+			}
+			if d.Category == analyze.CategoryReverted || (d.Direction == analyze.DirectionSpeedup && d.Category != analyze.CategoryOscillating) {
 				continue
 			}
 		}
@@ -148,7 +145,8 @@ func savedPerWeek(d *analyze.ChangePointDetail, end time.Time) time.Duration {
 // what it saves.
 func fasterLine(d *analyze.ChangePointDetail, end time.Time) string {
 	return fmt.Sprintf("%s %+.0f%% (%s -> %s) since %s, saves %s runner hours per week",
-		changePointLabel(d), d.PctChange, fmtDur(d.PriorLevel), fmtDur(d.CurrentLevel),
+		changePointLabel(d), float64(d.CurrentLevel-d.PriorLevel)/float64(max(d.PriorLevel, 1))*100,
+		fmtDur(d.PriorLevel), fmtDur(d.CurrentLevel),
 		d.Date.Format("2006-01-02"), fmtNumber(savedPerWeek(d, end).Hours()))
 }
 

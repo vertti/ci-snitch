@@ -453,9 +453,6 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 			continue
 		}
 		direction := styled{"▲", p.red}
-		if d.Direction == analyze.DirectionSpeedup {
-			direction = styled{"▼", p.green}
-		}
 		status := p.formatPersistence(&d)
 		if d.Slowdowns > 1 {
 			status += fmt.Sprintf(" (%d slowdowns)", d.Slowdowns)
