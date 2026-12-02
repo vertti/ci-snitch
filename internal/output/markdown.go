@@ -32,7 +32,7 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 		writeShortlistMD(w, result.Shortlist, result.Overview.RunnerHoursPerWeek)
 	}
 	if result.Overview != nil {
-		writeOverviewMD(w, result.Overview, false)
+		writeOverviewMD(w, result.Overview, "Workflow", false)
 	}
 	mdWriteSummaries(w, g.Summaries)
 	mdWriteFaster(w, g.Speedups, result.Meta.TimeRange[1])
