@@ -53,7 +53,7 @@ func (s *Service) Show(ctx context.Context, opts *Options, name string) (analyze
 	for _, wf := range targets {
 		names[wf.ID] = wf.Name
 	}
-	t, err := resolveTarget(sc.all, names, name)
+	t, err := resolveTarget(createdBefore(sc.all, windowEnd), names, name)
 	if errors.Is(err, errNoTarget) {
 		if opts.Workflow != "" {
 			return nil, fmt.Errorf("no job or step of %q matches %q", targets[0].Name, name)
@@ -94,6 +94,18 @@ func (s *Service) showWorkflow(ctx context.Context, opts *Options, wf model.Work
 		return nil, err
 	}
 	return v, nil
+}
+
+// createdBefore is the runs created before end: the listing is by day, so it
+// can hold runs from after the window.
+func createdBefore(details []model.RunDetail, end time.Time) []model.RunDetail {
+	var before []model.RunDetail
+	for i := range details {
+		if details[i].Run.CreatedAt.Before(end) {
+			before = append(before, details[i])
+		}
+	}
+	return before
 }
 
 func weekRuns(weeks []analyze.WeekRow) []int {

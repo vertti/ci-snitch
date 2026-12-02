@@ -225,3 +225,21 @@ func TestResolveTarget_SeveralStepsListTheirNames(t *testing.T) {
 
 	require.EqualError(t, err, `"tests" matches 2 steps: Run e2e tests, Run unit tests`)
 }
+
+func TestShow_ARunCreatedAfterTheWindowDoesNotDecideWhatANameIs(t *testing.T) {
+	inWindow := fakeRunDetail(1, "success")
+	inWindow.Jobs[0].Name = "compile docs"
+	later := fakeRunDetail(2, "success")
+	later.Run.CreatedAt = testBase.Add(2 * time.Hour)
+	later.Jobs[0].Name = "package"
+	withStep(&later, "compile")
+	f := fetcherFor(inWindow, later)
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-time.Hour), Now: testBase.Add(time.Hour)}, "compile")
+
+	require.NoError(t, err)
+	jv, ok := v.(*analyze.JobView)
+	require.True(t, ok, "got %T", v)
+	assert.Equal(t, "compile docs", jv.Job)
+}
