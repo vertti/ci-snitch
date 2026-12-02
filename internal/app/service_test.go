@@ -1057,3 +1057,25 @@ func TestRun_TheResultCarriesAShortlistBuiltFromItsOverview(t *testing.T) {
 	require.NotEmpty(t, res.Shortlist)
 	assert.Equal(t, analyze.BuildShortlist(&res), res.Shortlist)
 }
+
+type cancelOnCommitLookup struct {
+	*fakeFetcher
+	cancel context.CancelFunc
+}
+
+func (f cancelOnCommitLookup) GetCommitInfo(ctx context.Context, _ string) (github.CommitInfo, error) {
+	f.cancel()
+	return github.CommitInfo{}, ctx.Err()
+}
+
+func TestServiceRun_CancelledAfterFetchingIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := cancelOnCommitLookup{fetcherFor(shiftOffTheDefaultBranch(testBase)...), cancel}
+	f.defaultBranch = "trunk"
+	svc := Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	_, err := svc.Run(ctx, &Options{Repo: "example-org/example-repo", Since: testBase, Now: testBase.Add(7 * 24 * time.Hour)})
+
+	require.ErrorIs(t, err, context.Canceled)
+}

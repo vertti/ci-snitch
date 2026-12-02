@@ -73,10 +73,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	// No return path may leave a dangling status line; Done is idempotent,
 	// so the mid-run Done calls that end the fetch phase stay.
 	defer s.Prog.Done()
-	windowEnd := opts.Now
-	if windowEnd.IsZero() {
-		windowEnd = time.Now()
-	}
+	windowEnd := cmp.Or(opts.Now, time.Now())
 	// Fetch workflows
 	s.Prog.Status("Discovering workflows...")
 	// The client wraps its own errors with context ("list workflows: ...").
@@ -210,6 +207,9 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	}
 
 	s.enrichRegressions(ctx, &result)
+	if err := ctx.Err(); err != nil {
+		return analyze.AnalysisResult{}, err
+	}
 
 	s.Prog.Done()
 	if opts.Verbose {
