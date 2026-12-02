@@ -148,26 +148,53 @@ func run() error {
 	return checkShow(ctx, svc, &app.Options{Repo: repo, Since: since}, wf.Name)
 }
 
-// checkShow runs `show` on the workflow the smoke run picked and renders it
-// in every format it prints.
+// checkShow runs `show` on the workflow the smoke run picked and on a job of
+// its typical run, and renders both in every format it prints.
 func checkShow(ctx context.Context, svc *app.Service, opts *app.Options, name string) error {
 	v, err := svc.Show(ctx, opts, name)
 	if err != nil {
 		return fmt.Errorf("show: %w", err)
 	}
-	if len(v.Weeks) == 0 || v.Meta.TotalRuns == 0 {
-		return fmt.Errorf("show %q has no runs: %d weeks", name, len(v.Weeks))
+	wv, ok := v.(*analyze.WorkflowView)
+	if !ok {
+		return fmt.Errorf("show %q is a %T, want a workflow", name, v)
 	}
+	if len(wv.Weeks) == 0 || wv.Meta.TotalRuns == 0 {
+		return fmt.Errorf("show %q has no runs: %d weeks", name, len(wv.Weeks))
+	}
+	if err := renderView(v); err != nil {
+		return err
+	}
+	if wv.TypicalRun == nil || len(wv.TypicalRun.Jobs) == 0 {
+		fmt.Printf("Show %q: %d runs, %d weeks, no successful run to show a job of\n", wv.Workflow, wv.Meta.TotalRuns, len(wv.Weeks))
+		return nil
+	}
+	fmt.Printf("Show %q: %d runs, %d weeks, typical run with %d jobs\n", wv.Workflow, wv.Meta.TotalRuns, len(wv.Weeks), len(wv.TypicalRun.Jobs))
+
+	job := analyze.JobBase(wv.TypicalRun.Jobs[0].Name)
+	jobOpts := *opts
+	jobOpts.Workflow = name
+	v, err = svc.Show(ctx, &jobOpts, job)
+	if err != nil {
+		return fmt.Errorf("show --workflow %q %q: %w", name, job, err)
+	}
+	jv, ok := v.(*analyze.JobView)
+	if !ok || len(jv.Shards) == 0 || jv.Meta.TotalRuns == 0 {
+		return fmt.Errorf("show --workflow %q %q gave %+v, want a job with shards and runs", name, job, v)
+	}
+	if err := renderView(v); err != nil {
+		return err
+	}
+	fmt.Printf("Show job %q: %d runs, %d shards, %d steps\n", jv.Job, jv.Meta.TotalRuns, len(jv.Shards), len(jv.Steps))
+	return nil
+}
+
+func renderView(v analyze.View) error {
 	for _, format := range output.ShowFormats {
-		if err := output.FormatWorkflowView(io.Discard, v, format); err != nil {
+		if err := output.FormatView(io.Discard, v, format); err != nil {
 			return fmt.Errorf("show --format %s: %w", format, err)
 		}
 	}
-	jobs := 0
-	if v.TypicalRun != nil {
-		jobs = len(v.TypicalRun.Jobs)
-	}
-	fmt.Printf("Show %q: %d runs, %d weeks, typical run with %d jobs\n", v.Workflow, v.Meta.TotalRuns, len(v.Weeks), jobs)
 	return nil
 }
 

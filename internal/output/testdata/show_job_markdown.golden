@@ -1,0 +1,29 @@
+# test
+
+Job of CI, 105 runs from 2026-03-01 to 2026-03-11.
+
+> **Partial data:** 1 workflow is missing run details (CI: 105 of 107 runs fetched). Every number below covers only the fetched runs.
+
+## Shards
+
+| Shard | Runs | Typical | Slow | Runner h/week |
+| ----- | ---- | ------- | ---- | ------------- |
+| test (1) | 105 | 11m | 19m | 13 |
+| test (2) | 105 | 6m | 9m | 9 |
+
+## Steps
+
+Over every shard of successful runs.
+
+| Step | Runs | Typical | Slow | Share |
+| ---- | ---- | ------- | ---- | ----- |
+| Run tests | 210 | 7m | 15m | 82% |
+| Set up Go | 210 | 1m | 2m | 12% |
+| Checkout \| fetch | 210 | 15s | 30s | 3% |
+
+## Weekly
+
+| Week of | Runs | Typical | Slow | Runner h |
+| ------- | ---- | ------- | ---- | -------- |
+| 2026-03-01 | 72 | 15m | 21m | 31.2 |
+| 2026-03-08 (3d) | 33 | 16m | 20m | 14 |

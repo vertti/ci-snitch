@@ -76,3 +76,134 @@ func TestBuildWorkflowView_WeeksRunFromSinceAndTheLastOneEndsWithTheWindow(t *te
 	assert.Equal(t, 2, last.Runs, "the failed run counts as a run")
 	assert.Equal(t, Duration(25*time.Minute), last.Typical, "only successful runs are timed")
 }
+
+func TestBuildJobView_ListsTheShardsSideBySide(t *testing.T) {
+	successful, all := showFixture()
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", successful, all, overviewStart, overviewEnd)
+
+	assert.Equal(t, "job", v.Kind)
+	require.Len(t, v.Shards, 2)
+	one, two := v.Shards[0], v.Shards[1]
+	assert.Equal(t, "test (1)", one.Name)
+	assert.Equal(t, 5, one.Runs, "the failed run counts")
+	assert.Equal(t, Duration(9*time.Minute), one.Typical, "6, 8, 10 and 20 minutes in successful runs")
+	assert.InDelta(t, 46.0/60/2, one.RunnerHoursPerWeek, 0.001)
+	assert.Equal(t, "test (2)", two.Name)
+	assert.Equal(t, Duration(4*time.Minute+30*time.Second), two.Typical)
+}
+
+func TestBuildJobView_WeeksTimeTheJobFromItsFirstShardToItsLast(t *testing.T) {
+	successful, all := showFixture()
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", successful, all, overviewStart, overviewEnd)
+
+	require.Len(t, v.Weeks, 2)
+	assert.Equal(t, 3, v.Weeks[0].Runs)
+	assert.Equal(t, Duration(8*time.Minute), v.Weeks[0].Typical, "spans of 10, 6 and 8 minutes")
+	assert.InDelta(t, (15+9+12)/60.0, v.Weeks[0].RunnerHours, 0.001, "both shards' time")
+	assert.Equal(t, 2, v.Weeks[1].Runs)
+}
+
+func TestBuildJobView_StepsAddUpOverTheShards(t *testing.T) {
+	step := func(name string, from, to time.Duration) model.Step {
+		return model.Step{Name: name, StartedAt: overviewStart.Add(from), CompletedAt: overviewStart.Add(to)}
+	}
+	run := func(id int64, day int, test time.Duration) model.RunDetail {
+		rd := overviewRun(1, "success", day,
+			overviewJob{"test (1)", 0, time.Minute + 2*test},
+			overviewJob{"test (2)", 0, time.Minute + test},
+		)
+		rd.Run.ID = id
+		rd.Jobs[0].Steps = []model.Step{step("checkout", 0, time.Minute), step("run", time.Minute, time.Minute+2*test)}
+		rd.Jobs[1].Steps = []model.Step{step("checkout", 0, time.Minute), step("run", time.Minute, time.Minute+test)}
+		return rd
+	}
+	details := []model.RunDetail{run(1, 0, 2*time.Minute), run(2, 1, time.Minute)}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Steps, 2)
+	assert.Equal(t, StepRow{Name: "run", Runs: 4, Typical: Duration(2 * time.Minute), Slow: Duration(4 * time.Minute), PctOfJobTime: 100 * 9.0 / 13}, roundSlow(v.Steps[0]))
+	assert.Equal(t, "checkout", v.Steps[1].Name)
+}
+
+func roundSlow(r StepRow) StepRow {
+	r.Slow = Duration(r.Slow.Round(time.Minute))
+	return r
+}
+
+func TestBuildJobView_AStepUnderASecondCountsAndASkippedOneDoesNot(t *testing.T) {
+	rd := overviewRun(1, "success", 0, overviewJob{"test", 0, time.Minute})
+	at := rd.Jobs[0].StartedAt
+	rd.Jobs[0].Steps = []model.Step{
+		{Name: "echo", Conclusion: "success", StartedAt: at, CompletedAt: at},
+		{Name: "deploy", Conclusion: "skipped", StartedAt: at, CompletedAt: at},
+	}
+	details := []model.RunDetail{rd}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Steps, 1)
+	assert.Equal(t, "echo", v.Steps[0].Name)
+	assert.Equal(t, 1, v.Steps[0].Runs)
+}
+
+func TestJobBase(t *testing.T) {
+	for name, want := range map[string]string{
+		"test (1)":                "test",
+		"(linux)":                 "(linux)",
+		"caller / test (linux)":   "caller / test",
+		"caller (linux) / build":  "caller / build",
+		"caller (linux) / (unit)": "caller / (unit)",
+	} {
+		assert.Equal(t, want, JobBase(name), name)
+	}
+}
+
+func TestBuildJobView_AJobThatStartedCountsWhateverItsTimestamps(t *testing.T) {
+	timed := overviewRun(1, "success", 0, overviewJob{"build", 0, time.Minute})
+	instant := overviewRun(1, "success", 1, overviewJob{"build", 0, 0})
+	unfinished := overviewRun(1, "success", 2, overviewJob{"build", 0, time.Minute})
+	unfinished.Jobs[0].CompletedAt = time.Time{}
+	for _, rd := range []*model.RunDetail{&timed, &instant, &unfinished} {
+		at := rd.Jobs[0].StartedAt
+		rd.Jobs[0].Steps = []model.Step{{Name: "echo", Conclusion: "success", StartedAt: at, CompletedAt: at}}
+	}
+	details := []model.RunDetail{timed, instant, unfinished}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Shards, 1)
+	assert.Equal(t, 3, v.Shards[0].Runs)
+	assert.Equal(t, 3, v.Weeks[0].Runs)
+	require.Len(t, v.Steps, 1)
+	assert.Equal(t, 3, v.Steps[0].Runs)
+	assert.Equal(t, Duration(30*time.Second), v.Shards[0].Typical, "timed over the runs whose job has both timestamps: 0 and 1 minute")
+}
+
+func TestJobBase_ASlashInsideMatrixValuesIsNotACallerBoundary(t *testing.T) {
+	assert.Equal(t, "test", JobBase("test (linux / amd64)"))
+	assert.Equal(t, "caller / test", JobBase("caller (a / b) / test (linux / arm64)"))
+}
+
+func TestBuildJobView_AStepShareCountsOnlyTheStepsOfTimedJobs(t *testing.T) {
+	timedRun := overviewRun(1, "success", 0, overviewJob{"build", 0, time.Minute})
+	untimedRun := overviewRun(1, "success", 1, overviewJob{"build", 0, 10 * time.Minute})
+	untimedRun.Jobs[0].CompletedAt = time.Time{}
+	for _, rd := range []*model.RunDetail{&timedRun, &untimedRun} {
+		j := &rd.Jobs[0]
+		end := j.StartedAt.Add(time.Minute)
+		if rd == &untimedRun {
+			end = j.StartedAt.Add(10 * time.Minute)
+		}
+		j.Steps = []model.Step{{Name: "work", Conclusion: "success", StartedAt: j.StartedAt, CompletedAt: end}}
+	}
+	details := []model.RunDetail{timedRun, untimedRun}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Steps, 1)
+	assert.Equal(t, 2, v.Steps[0].Runs)
+	assert.InDelta(t, 100, v.Steps[0].PctOfJobTime, 0.001)
+}

@@ -30,9 +30,10 @@ type ResultMeta struct {
 
 // IncompleteWorkflow is a workflow whose listed runs were not all hydrated.
 type IncompleteWorkflow struct {
-	Workflow string `json:"workflow"`
-	Hydrated int    `json:"hydrated"`
-	Listed   int    `json:"listed"`
+	WorkflowID int64  `json:"-"`
+	Workflow   string `json:"workflow"`
+	Hydrated   int    `json:"hydrated"`
+	Listed     int    `json:"listed"`
 }
 
 // AnalysisResult is the output of the analysis engine.

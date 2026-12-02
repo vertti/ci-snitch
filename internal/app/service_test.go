@@ -257,8 +257,8 @@ func TestRun_WorkflowsMissingRunDetailsAreRecordedInMetaMostMissingFirst(t *test
 	res, err := runService(t, f, nil)
 	require.NoError(t, err)
 	require.Equal(t, []analyze.IncompleteWorkflow{
-		{Workflow: "Deploy", Hydrated: 1, Listed: 3},
-		{Workflow: "CI", Hydrated: 2, Listed: 3},
+		{WorkflowID: 2, Workflow: "Deploy", Hydrated: 1, Listed: 3},
+		{WorkflowID: 1, Workflow: "CI", Hydrated: 2, Listed: 3},
 	}, res.Meta.Incomplete)
 }
 
@@ -268,7 +268,7 @@ func TestRun_TruncatedRunsCountAsMissingRunDetails(t *testing.T) {
 
 	res, err := runService(t, f, nil)
 	require.NoError(t, err)
-	require.Equal(t, []analyze.IncompleteWorkflow{{Workflow: "CI", Hydrated: 2, Listed: 3}}, res.Meta.Incomplete)
+	require.Equal(t, []analyze.IncompleteWorkflow{{WorkflowID: 1, Workflow: "CI", Hydrated: 2, Listed: 3}}, res.Meta.Incomplete)
 }
 
 func TestRun_CompletenessIsJudgedWithinTheSelectedBranchCategory(t *testing.T) {
@@ -291,7 +291,7 @@ func TestRun_CompletenessIsJudgedWithinTheSelectedBranchCategory(t *testing.T) {
 	}
 
 	require.Empty(t, runMain(0, 1).Meta.Incomplete, "a missing pull_request run is outside a main-category report")
-	require.Equal(t, []analyze.IncompleteWorkflow{{Workflow: "CI", Hydrated: 1, Listed: 2}}, runMain(0, 2).Meta.Incomplete)
+	require.Equal(t, []analyze.IncompleteWorkflow{{WorkflowID: 1, Workflow: "CI", Hydrated: 1, Listed: 2}}, runMain(0, 2).Meta.Incomplete)
 }
 
 func TestRun_FullyHydratedScanRecordsNoIncompleteWorkflows(t *testing.T) {
