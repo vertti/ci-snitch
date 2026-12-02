@@ -71,7 +71,7 @@ func categorizeChangePoints(findings []Finding, findingType string) []Finding {
 			result = append(result, f)
 			continue
 		}
-		key := seriesName{d.WorkflowName, d.JobName, d.StepName}
+		key := seriesName{d.workflowID, d.WorkflowName, d.JobName, d.StepName}
 		d.Category = changePointCategory(f.Severity, &d, volatile[key], levels[key], at[i])
 		f.Detail = d
 		result = append(result, f)
@@ -102,7 +102,7 @@ func volatileJobs(changepoints []Finding) map[seriesName]bool {
 		if !ok || f.Severity == SeverityInfo {
 			continue
 		}
-		key := seriesName{d.WorkflowName, d.JobName, d.StepName}
+		key := seriesName{d.workflowID, d.WorkflowName, d.JobName, d.StepName}
 		tally := tallies[key]
 		if tally == nil {
 			tally = &shiftTally{}
@@ -128,7 +128,7 @@ func jobLevels(changepoints []Finding) (levels map[seriesName][]Duration, at []i
 		if !ok {
 			continue
 		}
-		key := seriesName{d.WorkflowName, d.JobName, d.StepName}
+		key := seriesName{d.workflowID, d.WorkflowName, d.JobName, d.StepName}
 		if levels[key] == nil {
 			levels[key] = []Duration{d.BeforeMean}
 		}
@@ -162,7 +162,10 @@ func changePointCategory(severity string, d *ChangePointDetail, volatile bool, l
 
 // seriesName identifies the series a change point belongs to; step is empty
 // for a job's own series.
-type seriesName struct{ wf, job, step string }
+type seriesName struct {
+	wfID          int64
+	wf, job, step string
+}
 
 // stepRegressions keeps the step change points that are regressions. Steps are
 // categorized apart from jobs, so their many series do not weigh on the jobs'
