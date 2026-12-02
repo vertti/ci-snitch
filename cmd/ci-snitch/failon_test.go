@@ -29,6 +29,7 @@ func TestParseFailOn(t *testing.T) {
 		{input: "bogus", wantErr: "unknown --fail-on condition"},
 		{input: "failure-rate>abc", wantErr: "threshold"},
 		{input: "failure-rate>-5", wantErr: "threshold"},
+		{input: "failure-rate>NaN", wantErr: "threshold"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {

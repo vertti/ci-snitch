@@ -47,7 +47,7 @@ func parseFailOn(spec string) ([]failOnCondition, error) {
 		case strings.HasPrefix(part, "failure-rate>"):
 			raw := strings.TrimPrefix(part, "failure-rate>")
 			threshold, err := strconv.ParseFloat(raw, 64)
-			if err != nil || threshold < 0 || threshold >= 100 {
+			if err != nil || !(threshold >= 0 && threshold < 100) {
 				return nil, fmt.Errorf("--fail-on failure-rate threshold must be a percentage in [0, 100), got %q", raw)
 			}
 			conds = append(conds, failOnCondition{kind: failOnFailureRate, threshold: threshold})
