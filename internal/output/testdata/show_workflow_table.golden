@@ -1,0 +1,22 @@
+PARTIAL DATA: 1 workflow is missing run details (CI: 105 of 107 runs fetched). Every number below covers only the fetched runs.
+
+CI  .github/workflows/ci.yml, 105 runs from 2026-03-01 to 2026-03-11
+
+── Typical run: 16m, run 1001 on main, 2026-03-04 ──
+  JOB       START  TOOK
+  build       30s    4m   ███████████
+  test (1)     5m   11m              ████████████████████████████
+  test (2)     5m    6m              ████████████████
+  lint        30s    1m   ███
+
+── Where the time goes: 30 runner hours per week ──
+          RUNS/WEEK  TYPICAL  SLOW  RUNNER H/WEEK  SHARE
+  test           70      11m   19m             22    73%
+  build          70       4m    6m              7    23%
+  1 more                                        1     3%
+  2 runner hours per week (7%) ran in failed runs.
+
+── Weekly ──
+  WEEK OF              RUNS  TYPICAL  SLOW  RUNNER H
+  2026-03-01             72      15m   21m      31.2
+  2026-03-08 (3 days)    33      16m   20m        14

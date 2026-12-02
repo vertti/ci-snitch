@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -140,8 +141,34 @@ func run() error {
 	}
 	fmt.Printf("LLM briefing renders (%d bytes)\n", briefing.Len())
 
-	return checkServiceRun(ctx, &app.Service{Client: c, Store: s, Prog: output.NewProgressQuiet()},
-		&app.Options{Repo: repo, Since: since, Workflow: wf.Name})
+	svc := &app.Service{Client: c, Store: s, Prog: output.NewProgressQuiet()}
+	if err := checkServiceRun(ctx, svc, &app.Options{Repo: repo, Since: since, Workflow: wf.Name}); err != nil {
+		return err
+	}
+	return checkShow(ctx, svc, &app.Options{Repo: repo, Since: since}, wf.Name)
+}
+
+// checkShow runs `show` on the workflow the smoke run picked and renders it
+// in every format it prints.
+func checkShow(ctx context.Context, svc *app.Service, opts *app.Options, name string) error {
+	v, err := svc.Show(ctx, opts, name)
+	if err != nil {
+		return fmt.Errorf("show: %w", err)
+	}
+	if len(v.Weeks) == 0 || v.Meta.TotalRuns == 0 {
+		return fmt.Errorf("show %q has no runs: %d weeks", name, len(v.Weeks))
+	}
+	for _, format := range output.ShowFormats {
+		if err := output.FormatWorkflowView(io.Discard, v, format); err != nil {
+			return fmt.Errorf("show --format %s: %w", format, err)
+		}
+	}
+	jobs := 0
+	if v.TypicalRun != nil {
+		jobs = len(v.TypicalRun.Jobs)
+	}
+	fmt.Printf("Show %q: %d runs, %d weeks, typical run with %d jobs\n", v.Workflow, v.Meta.TotalRuns, len(v.Weeks), jobs)
+	return nil
 }
 
 func checkDefaultBranch(ctx context.Context, c *github.Client) error {

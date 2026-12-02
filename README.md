@@ -73,6 +73,14 @@ That's it. Fetches the last 30 days of workflow data and shows you what matters.
 
 The table, markdown and briefing leave out failure, pipeline and step lines for a workflow or job with fewer than 20 runs in the window, where a rate or a median moves with a single run. A workflow with five to 19 runs still gets its failure line once three of them failed. JSON has every finding.
 
+## One workflow
+
+```bash
+ci-snitch show your-org/your-repo ci.yml
+```
+
+`show` takes a workflow by its exact name, its file, or a part of its name that no other workflow shares; several matches are listed and nothing is fetched. It prints the workflow's typical run, the successful run with the median wall-clock, as a waterfall of its jobs from their start and end times. Below it are the workflow's job groups, as the overview lists them, and its runs week by week from `--since`, the last week as long as what is left of the window. It takes the same flags as `analyze` except `--workflow`, `--fail-on` and `--raw-output`, and prints `table`, `json` or `markdown`. It fetches only that workflow, and not the runs before the window.
+
 ## Output formats
 
 ```bash
