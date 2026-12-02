@@ -66,22 +66,13 @@ func TestBuildWorkflowView_WeeksRunFromSinceAndTheLastOneEndsWithTheWindow(t *te
 	require.Len(t, v.Weeks, 2)
 	first, last := v.Weeks[0], v.Weeks[1]
 	assert.Equal(t, overviewStart, first.Start)
-	assert.Equal(t, 7, first.Days)
+	assert.Equal(t, overviewStart.AddDate(0, 0, 7), first.End)
 	assert.Equal(t, 3, first.Runs)
 	assert.Equal(t, Duration(13*time.Minute), first.Typical)
 	assert.InDelta(t, (3*4+10+5+6+3+8+4)/60.0, first.RunnerHours, 0.001)
 
 	assert.Equal(t, overviewStart.AddDate(0, 0, 7), last.Start)
-	assert.Equal(t, 3, last.Days)
+	assert.Equal(t, until, last.End)
 	assert.Equal(t, 2, last.Runs, "the failed run counts as a run")
 	assert.Equal(t, Duration(25*time.Minute), last.Typical, "only successful runs are timed")
-}
-
-func TestBuildWorkflowView_ALastWeekOfHoursCountsAsADay(t *testing.T) {
-	successful, all := showFixture()
-
-	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI"}, successful, all, overviewStart, overviewStart.AddDate(0, 0, 7).Add(3*time.Hour))
-
-	require.Len(t, v.Weeks, 2)
-	assert.Equal(t, 1, v.Weeks[1].Days)
 }

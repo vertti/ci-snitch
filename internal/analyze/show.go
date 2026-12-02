@@ -2,7 +2,6 @@ package analyze
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"time"
 
@@ -43,7 +42,7 @@ type WaterfallJob struct {
 // with the window and can be shorter.
 type WeekRow struct {
 	Start time.Time `json:"start"`
-	Days  int       `json:"days"`
+	End   time.Time `json:"end"`
 	// Runs counts every run that executed; Typical and Slow are the median
 	// and p95 wall-clock of the successful ones.
 	Runs        int      `json:"runs"`
@@ -79,7 +78,7 @@ func weekRow(workflowID int64, successful, all []model.RunDetail, start, end tim
 	durations := wallClock[overviewKey{workflowID: workflowID}]
 	slices.Sort(durations)
 	row := WeekRow{
-		Start: start, Days: int(math.Ceil(end.Sub(start).Hours() / 24)),
+		Start: start, End: end,
 		Typical: Duration(percentile(durations, 50)), Slow: Duration(percentile(durations, 95)),
 		RunnerHours: sums.total.Hours(),
 	}

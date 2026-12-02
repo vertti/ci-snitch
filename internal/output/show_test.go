@@ -35,8 +35,8 @@ func showTestView() *analyze.WorkflowView {
 			Failed: analyze.OverviewShare{RunnerHoursPerWeek: 2, PctOfJobTime: 6.7},
 		},
 		Weeks: []analyze.WeekRow{
-			{Start: since, Days: 7, Runs: 72, Typical: m(15), Slow: m(21), RunnerHours: 31.2},
-			{Start: since.AddDate(0, 0, 7), Days: 3, Runs: 33, Typical: m(16), Slow: m(20), RunnerHours: 14},
+			{Start: since, End: since.AddDate(0, 0, 7), Runs: 72, Typical: m(15), Slow: m(21), RunnerHours: 31.2},
+			{Start: since.AddDate(0, 0, 7), End: since.AddDate(0, 0, 10), Runs: 33, Typical: m(16), Slow: m(20), RunnerHours: 14},
 		},
 		Meta: analyze.ResultMeta{
 			Repo: "example-org/example-repo", TotalRuns: 105, TimeRange: [2]time.Time{since, since.AddDate(0, 0, 10)},
@@ -81,3 +81,16 @@ func TestWaterfallLines_ABarSpansItsJobOnTheRunsScale(t *testing.T) {
 
 func spaces(n int) string { return string(bytes.Repeat([]byte(" "), n)) }
 func bar(n int) string    { return string(bytes.Repeat([]byte("█"), n)) }
+
+func TestWeekCells_AShortLastWeekSaysHowLongItIs(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for span, want := range map[time.Duration]string{
+		7 * 24 * time.Hour: "2026-12-01",
+		158 * time.Hour:    "2026-12-01 (6d14h)",
+		3 * 24 * time.Hour: "2026-12-01 (3d)",
+		8 * time.Hour:      "2026-12-01 (8h)",
+		20 * time.Minute:   "2026-12-01 (under 1h)",
+	} {
+		assert.Equal(t, want, weekCells(&analyze.WeekRow{Start: start, End: start.Add(span)})[0])
+	}
+}

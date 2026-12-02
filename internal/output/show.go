@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
@@ -125,10 +126,24 @@ func jobsOnly(o *analyze.Overview) *analyze.Overview {
 
 func weekCells(wk *analyze.WeekRow) []string {
 	label := wk.Start.Format("2006-01-02")
-	if wk.Days < 7 {
-		label += fmt.Sprintf(" (%s)", plural(wk.Days, "day"))
+	if span := wk.End.Sub(wk.Start); span < 7*24*time.Hour {
+		label += fmt.Sprintf(" (%s)", fmtSpan(span))
 	}
 	return []string{label, strconv.Itoa(wk.Runs), fmtDur(wk.Typical), fmtDur(wk.Slow), fmtNumber(wk.RunnerHours)}
+}
+
+// fmtSpan words a span of under a week in whole days and hours.
+func fmtSpan(d time.Duration) string {
+	days, hours := int(d/(24*time.Hour)), int(d%(24*time.Hour)/time.Hour)
+	switch {
+	case days > 0 && hours > 0:
+		return fmt.Sprintf("%dd%dh", days, hours)
+	case days > 0:
+		return fmt.Sprintf("%dd", days)
+	case hours > 0:
+		return fmt.Sprintf("%dh", hours)
+	}
+	return "under 1h"
 }
 
 const waterfallWidth = 40
