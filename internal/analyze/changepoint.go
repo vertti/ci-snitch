@@ -50,6 +50,8 @@ type ChangePointDetail struct {
 	CommitAdditions    int    `json:"commit_additions,omitempty"`
 	CommitDeletions    int    `json:"commit_deletions,omitempty"`
 	CommitKind         string `json:"commit_kind,omitempty"` // "ci-config" or "code"
+
+	workflowID int64
 }
 
 // JobRef names a job by its workflow.
@@ -260,6 +262,7 @@ func (c ChangePointAnalyzer) detect(findingType, wfName string, s *changeSeries)
 				(time.Duration(afterMean * float64(time.Second))).Round(time.Second),
 				pValue),
 			Detail: ChangePointDetail{
+				workflowID:     s.workflowID,
 				WorkflowName:   wfName,
 				JobName:        s.job,
 				StepName:       s.step,

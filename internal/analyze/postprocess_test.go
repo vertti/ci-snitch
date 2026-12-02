@@ -1,12 +1,15 @@
 package analyze
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/vertti/ci-snitch/internal/model"
 )
 
 func TestPostProcess_CategorizeOscillating(t *testing.T) {
@@ -355,4 +358,30 @@ func TestPostProcess_OutlierGroupSumsTheTimeOverTheMedian(t *testing.T) {
 	d, ok := result[0].Detail.(OutlierGroupDetail)
 	require.True(t, ok)
 	assert.Equal(t, Duration(9*time.Minute), d.ExcessTotal)
+}
+
+func TestCategorizeChangePoints_WorkflowsWithOneNameAreTwoSeries(t *testing.T) {
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	var runs []model.RunDetail
+	for wf := int64(1); wf <= 2; wf++ {
+		for i := range 80 {
+			d := time.Duration(wf*wf) * 100 * time.Second
+			if i >= 40 {
+				d *= 2
+			}
+			start := base.Add(time.Duration(i) * time.Hour)
+			run := model.WorkflowRun{ID: wf*1000 + int64(i), WorkflowID: wf, Status: "completed", Conclusion: "success", Event: "push", HeadBranch: "main", HeadSHA: fmt.Sprintf("wf%d-run%d", wf, i), RunAttempt: 1, CreatedAt: start, StartedAt: start, UpdatedAt: start.Add(d)}
+			runs = append(runs, model.RunDetail{Run: run, Jobs: []model.Job{{ID: run.ID, RunID: run.ID, Name: "build", Status: "completed", Conclusion: "success", StartedAt: start, CompletedAt: start.Add(d)}}})
+		}
+	}
+
+	result := NewEngine(ChangePointAnalyzer{}).Run(context.Background(), runs, runs, nil, map[int64]string{1: "CI", 2: "CI"})
+
+	var pcts []float64
+	for _, f := range result.Findings {
+		if d, ok := f.Detail.(ChangePointDetail); ok && d.Category == CategoryRegression {
+			pcts = append(pcts, d.PctChange)
+		}
+	}
+	assert.Equal(t, []float64{100, 100}, pcts)
 }
