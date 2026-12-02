@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -320,7 +321,7 @@ func TestFetchRuns_CapWarningEmittedOncePerWindow(t *testing.T) {
 	})
 
 	c := testClient(t, mux)
-	since := time.Now().AddDate(0, 0, -3) // single 7-day window
+	since := time.Now().UTC() // one day, which cannot be split
 	_, warnings, err := c.FetchRuns(context.Background(), 1, since, "")
 	require.NoError(t, err)
 	require.Equal(t, 2, pages, "sanity: pagination must have followed the Link header")
@@ -571,4 +572,26 @@ func TestFetchJobs_NextPageDoesNotWaitForALowRateLimit(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, jobs, 4)
+}
+
+func TestFetchRuns_SplitsAWindowOverTheListingCapIntoDays(t *testing.T) {
+	var created []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/test-owner/test-repo/actions/workflows/1/runs", func(w http.ResponseWriter, r *http.Request) {
+		c := r.URL.Query().Get("created")
+		created = append(created, c)
+		w.Header().Set("Content-Type", "application/json")
+		if from, to, _ := strings.Cut(c, ".."); from != to {
+			_, _ = w.Write([]byte(`{"total_count": 1500, "workflow_runs": [{"id": 1}]}`))
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"total_count": 1, "workflow_runs": [{"id": %d}]}`, len(created))
+	})
+
+	since := time.Now().UTC().AddDate(0, 0, -3)
+	runs, warnings, err := testClient(t, mux).FetchRuns(context.Background(), 1, since, "")
+
+	require.NoError(t, err)
+	assert.Empty(t, warnings)
+	assert.Len(t, runs, 4, "one run for each of the four days: %v", created)
 }

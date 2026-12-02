@@ -272,7 +272,12 @@ func (c *Client) fetchRunsWindow(ctx context.Context, workflowID int64, start, e
 		}
 
 		// Warn once per window (opts.Page is 0 only on the first page).
-		if opts.Page == 0 && result.GetTotalCount() > 1000 {
+		if opts.Page == 0 && result.GetTotalCount() > listingCap {
+			if days := int(end.Truncate(24*time.Hour).Sub(start) / (24 * time.Hour)); days > 0 {
+				return c.fetchRunsHalves(ctx, workflowID, start, start.AddDate(0, 0, days/2), end, branch)
+			}
+			// ponytail: a workflow's day over the cap is listed to 1000 with only this
+			// warning; count it in meta.incomplete if a repository gets there.
 			warnings = append(warnings, diag.New(
 				diag.Warn, diag.KindPartialData, fmt.Sprintf("workflow-%d", workflowID),
 				fmt.Sprintf("has %d runs in window %s, results may be truncated (GitHub API cap is 1000)",
@@ -292,6 +297,22 @@ func (c *Client) fetchRunsWindow(ctx context.Context, workflowID int64, start, e
 	}
 
 	return all, warnings, nil
+}
+
+// listingCap is the most runs GitHub lists for one query, however many pages.
+const listingCap = 1000
+
+// fetchRunsHalves lists start..mid and the day after mid..end apart.
+func (c *Client) fetchRunsHalves(ctx context.Context, workflowID int64, start, mid, end time.Time, branch string) ([]model.WorkflowRun, []diag.Diagnostic, error) {
+	first, warnings, err := c.fetchRunsWindow(ctx, workflowID, start, mid, branch)
+	if err != nil {
+		return nil, nil, err
+	}
+	second, more, err := c.fetchRunsWindow(ctx, workflowID, mid.AddDate(0, 0, 1), end, branch)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(first, second...), append(warnings, more...), nil
 }
 
 // defaultWorkers is the number of goroutines dispatching job-fetch work.
