@@ -94,3 +94,13 @@ func TestWeekCells_AShortLastWeekSaysHowLongItIs(t *testing.T) {
 		assert.Equal(t, want, weekCells(&analyze.WeekRow{Start: start, End: start.Add(span)})[0])
 	}
 }
+
+func TestWaterfallLines_AJobStartedBeforeItsRunStartsItsBarAtTheEdge(t *testing.T) {
+	r := &analyze.Waterfall{WallClock: analyze.Duration(time.Minute), Jobs: []analyze.WaterfallJob{
+		{Name: "build", Start: analyze.Duration(-2 * time.Second), Duration: analyze.Duration(62 * time.Second)},
+	}}
+
+	lines := waterfallLines(r)
+
+	assert.Equal(t, "build    -2s  1m02s  "+bar(40), lines[1])
+}

@@ -160,7 +160,7 @@ func waterfallLines(r *analyze.Waterfall) []string {
 	scale := float64(waterfallWidth) / float64(r.WallClock)
 	lines := []string{fmt.Sprintf("%-*s  %*s  %*s", nameWidth, "JOB", startWidth, "START", tookWidth, "TOOK")}
 	for _, j := range r.Jobs {
-		from := int(float64(j.Start) * scale)
+		from := max(0, int(float64(j.Start)*scale))
 		to := max(from+1, int(math.Ceil(float64(j.Start+j.Duration)*scale)))
 		lines = append(lines, fmt.Sprintf("%-*s  %*s  %*s  %s%s", nameWidth, j.Name, startWidth, fmtDur(j.Start), tookWidth, fmtDur(j.Duration),
 			strings.Repeat(" ", from), strings.Repeat("█", to-from)))
