@@ -24,17 +24,11 @@ import (
 
 func newAnalyzeCmd() *cobra.Command {
 	var (
-		branch          string
-		branchCategory  string
-		since           string
-		workflow        string
-		format          string
-		rawOutput       string
-		noCache         bool
-		includeFailures bool
-		verbose         bool
-		quiet           bool
-		failOn          string
+		scan      scanFlags
+		workflow  string
+		format    string
+		rawOutput string
+		failOn    string
 	)
 
 	cmd := &cobra.Command{
@@ -47,79 +41,21 @@ If no repository is specified, detects the GitHub remote from the current direct
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output options before anything that costs a network call.
-			formatter, failConds, err := validateOutputOptions(format, rawOutput, failOn, branchCategory, verbose)
+			formatter, failConds, err := validateOutputOptions(format, rawOutput, failOn, scan.branchCategory, scan.verbose)
 			if err != nil {
 				return err
 			}
 
-			var repo string
-			if len(args) > 0 {
-				repo = args[0]
-			} else {
-				detected, err := detectGitHubRepo()
-				if err != nil {
-					return fmt.Errorf("%w\nprovide a repository: ci-snitch analyze <owner/repo>\nor run from inside a GitHub repo directory", err)
-				}
-				repo = detected
-			}
-
-			sinceTime, err := parseSince(since)
-			if err != nil {
-				return fmt.Errorf("invalid --since value: %w", err)
-			}
-
-			token, err := github.ResolveToken()
+			svc, opts, closeStore, err := scan.open(args, "ci-snitch analyze <owner/repo>")
 			if err != nil {
 				return err
 			}
-
-			// The logger surfaces rare client events (rate-limit sleeps,
-			// REST fallbacks) that would otherwise be silent hangs.
-			client, err := github.NewClient(token, repo, github.WithLogger(clientLogger(os.Stderr, quiet)))
-			if err != nil {
-				return err
-			}
-
-			prog := output.NewProgress()
-			if quiet {
-				prog = output.NewProgressQuiet()
-			}
-			prog.Log("Snitching on %s", repo)
-
-			// Open store
-			var s app.RunStore
-			if !noCache {
-				dbPath, err := store.DefaultPath()
-				if err != nil {
-					return err
-				}
-				st, err := store.Open(dbPath)
-				if err != nil {
-					return err
-				}
-				defer st.Close() //nolint:errcheck // error on deferred close has no actionable caller
-				if verbose {
-					prog.Log("Cache: %s", dbPath)
-				}
-				s = st
-			}
+			defer closeStore()
+			opts.Workflow = workflow
+			prog := svc.Prog
 
 			totalStart := time.Now()
-			svc := &app.Service{
-				Client: client,
-				Store:  s,
-				Prog:   prog,
-			}
-
-			result, err := svc.Run(cmd.Context(), &app.Options{
-				Repo:            repo,
-				Branch:          branch,
-				BranchCategory:  branchCategory,
-				Since:           sinceTime,
-				Workflow:        workflow,
-				IncludeFailures: includeFailures,
-				Verbose:         verbose,
-			})
+			result, err := svc.Run(cmd.Context(), opts)
 			if err != nil {
 				return err
 			}
@@ -129,14 +65,14 @@ If no repository is specified, detects the GitHub remote from the current direct
 			}
 
 			// Blank line before output
-			if !quiet {
+			if !scan.quiet {
 				_, _ = fmt.Fprintln(os.Stderr)
 			}
 
 			// Output
 			formatStart := time.Now()
 			err = formatter.Format(cmd.OutOrStdout(), &result)
-			if verbose {
+			if scan.verbose {
 				prog.Log("Format: %s", time.Since(formatStart))
 			}
 			prog.Log("Total: %s", time.Since(totalStart))
@@ -148,22 +84,103 @@ If no repository is specified, detects the GitHub remote from the current direct
 		},
 	}
 
-	cmd.Flags().StringVar(&branch, "branch", "", "filter to this branch (default: all branches)")
-	cmd.Flags().StringVar(&branchCategory, "branch-category", "", "filter by trigger: pr (pull_request runs), main (everything else), all")
-	cmd.Flags().StringVar(&since, "since", "30d", "how far back to analyze (e.g. 30d, 2w, 3mo, 2026-01-01)")
+	scan.register(cmd)
 	cmd.Flags().StringVar(&workflow, "workflow", "", "filter to this workflow name")
 	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json, markdown, llm")
 	cmd.Flags().StringVar(&rawOutput, "raw-output", "", "write full JSON to file (useful with --format llm to keep report compact)")
-	cmd.Flags().BoolVar(&noCache, "no-cache", false, "bypass local cache, fetch fresh data")
-	cmd.Flags().BoolVar(&includeFailures, "include-failures", false, "include failed runs in analysis")
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "verbose output (show fetch details)")
-	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "suppress progress and diagnostic output on stderr")
 	cmd.Flags().StringVar(&failOn, "fail-on", "", "exit 2 when conditions match: regression, failure-rate>N, partial-data (comma-separated)")
 
 	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions(
 		[]string{"table", "json", "markdown", "llm"}, cobra.ShellCompDirectiveNoFileComp))
 
 	return cmd
+}
+
+// scanFlags are the flags of the commands that scan a repository: which runs
+// to fetch and how to report progress.
+type scanFlags struct {
+	branch          string
+	branchCategory  string
+	since           string
+	noCache         bool
+	includeFailures bool
+	verbose         bool
+	quiet           bool
+}
+
+func (f *scanFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.branch, "branch", "", "filter to this branch (default: all branches)")
+	cmd.Flags().StringVar(&f.branchCategory, "branch-category", "", "filter by trigger: pr (pull_request runs), main (everything else), all")
+	cmd.Flags().StringVar(&f.since, "since", "30d", "how far back to analyze (e.g. 30d, 2w, 3mo, 2026-01-01)")
+	cmd.Flags().BoolVar(&f.noCache, "no-cache", false, "bypass local cache, fetch fresh data")
+	cmd.Flags().BoolVar(&f.includeFailures, "include-failures", false, "include failed runs in analysis")
+	cmd.Flags().BoolVarP(&f.verbose, "verbose", "v", false, "verbose output (show fetch details)")
+	cmd.Flags().BoolVarP(&f.quiet, "quiet", "q", false, "suppress progress and diagnostic output on stderr")
+}
+
+// open resolves the repository, from args or the git remote, and the window,
+// and opens the client and the cache. The returned func closes the cache.
+func (f *scanFlags) open(args []string, usage string) (*app.Service, *app.Options, func(), error) {
+	var repo string
+	if len(args) > 0 {
+		repo = args[0]
+	} else {
+		detected, err := detectGitHubRepo()
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("%w\nprovide a repository: %s\nor run from inside a GitHub repo directory", err, usage)
+		}
+		repo = detected
+	}
+
+	sinceTime, err := parseSince(f.since)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("invalid --since value: %w", err)
+	}
+
+	token, err := github.ResolveToken()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	// The logger surfaces rare client events (rate-limit sleeps,
+	// REST fallbacks) that would otherwise be silent hangs.
+	client, err := github.NewClient(token, repo, github.WithLogger(clientLogger(os.Stderr, f.quiet)))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	prog := output.NewProgress()
+	if f.quiet {
+		prog = output.NewProgressQuiet()
+	}
+	prog.Log("Snitching on %s", repo)
+
+	svc := &app.Service{Client: client, Prog: prog}
+	closeStore := func() {}
+	if !f.noCache {
+		dbPath, err := store.DefaultPath()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		st, err := store.Open(dbPath)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		closeStore = func() { _ = st.Close() }
+		if f.verbose {
+			prog.Log("Cache: %s", dbPath)
+		}
+		svc.Store = st
+	}
+
+	return svc, &app.Options{
+		Repo:            repo,
+		Branch:          f.branch,
+		BranchCategory:  f.branchCategory,
+		Since:           sinceTime,
+		IncludeFailures: f.includeFailures,
+		Verbose:         f.verbose,
+	}, closeStore, nil
 }
 
 // validateOutputOptions checks every flag that can be rejected without a
