@@ -1045,3 +1045,15 @@ func (c cancelOnDefaultBranch) DefaultBranch(context.Context) (string, error) {
 	c.cancel()
 	return "", context.Canceled
 }
+
+func TestRun_TheResultCarriesAShortlistBuiltFromItsOverview(t *testing.T) {
+	f := fetcherFor(shiftOffTheDefaultBranch(testBase)...)
+
+	svc := &Service{Client: f, Prog: output.NewProgress()}
+	res, err := svc.Run(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase, Now: testBase.Add(72 * time.Hour)})
+	require.NoError(t, err)
+
+	require.NotNil(t, res.Overview)
+	require.NotEmpty(t, res.Shortlist)
+	assert.Equal(t, analyze.BuildShortlist(&res), res.Shortlist)
+}

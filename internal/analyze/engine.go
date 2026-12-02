@@ -51,6 +51,8 @@ type AnalysisResult struct {
 	// PushWait is how long a pull-request push waits for its runs. It needs
 	// the default branch.
 	PushWait *PushWait `json:"push_wait,omitempty"`
+	// Shortlist ranks what costs runner time now.
+	Shortlist []ShortlistRow `json:"shortlist,omitempty"`
 }
 
 // WorkflowReliability is one workflow's failure count over the runs that executed.

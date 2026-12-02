@@ -276,3 +276,11 @@ func TestBuildOverview_ARunThatNeverGotAJobIsNotARun(t *testing.T) {
 		assert.InDelta(t, 1.0, row.RunsPerWeek, 0.001, row.Workflow)
 	}
 }
+
+func TestBuildOverview_KeepsEachWorkflowsTimeInFailedRunsForTheShortlist(t *testing.T) {
+	successful, all, names := overviewFixture()
+
+	o := BuildOverview(successful, all, names, overviewStart, overviewEnd)
+
+	assert.Equal(t, []workflowHours{{workflow: "CI", hoursPerWeek: 0.5}}, o.failed)
+}
