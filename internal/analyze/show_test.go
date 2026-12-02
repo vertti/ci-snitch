@@ -186,3 +186,24 @@ func TestJobBase_ASlashInsideMatrixValuesIsNotACallerBoundary(t *testing.T) {
 	assert.Equal(t, "test", JobBase("test (linux / amd64)"))
 	assert.Equal(t, "caller / test", JobBase("caller (a / b) / test (linux / arm64)"))
 }
+
+func TestBuildJobView_AStepShareCountsOnlyTheStepsOfTimedJobs(t *testing.T) {
+	timedRun := overviewRun(1, "success", 0, overviewJob{"build", 0, time.Minute})
+	untimedRun := overviewRun(1, "success", 1, overviewJob{"build", 0, 10 * time.Minute})
+	untimedRun.Jobs[0].CompletedAt = time.Time{}
+	for _, rd := range []*model.RunDetail{&timedRun, &untimedRun} {
+		j := &rd.Jobs[0]
+		end := j.StartedAt.Add(time.Minute)
+		if rd == &untimedRun {
+			end = j.StartedAt.Add(10 * time.Minute)
+		}
+		j.Steps = []model.Step{{Name: "work", Conclusion: "success", StartedAt: j.StartedAt, CompletedAt: end}}
+	}
+	details := []model.RunDetail{timedRun, untimedRun}
+
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+
+	require.Len(t, v.Steps, 1)
+	assert.Equal(t, 2, v.Steps[0].Runs)
+	assert.InDelta(t, 100, v.Steps[0].PctOfJobTime, 0.001)
+}

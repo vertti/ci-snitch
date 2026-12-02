@@ -217,6 +217,8 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 	}
 	shardTimed := make(map[string][]time.Duration)
 	steps := make(map[string][]time.Duration)
+	// A step's share compares its time in timed jobs with theirs.
+	timedSteps := make(map[string]time.Duration)
 	var jobTime time.Duration
 	for _, jobs := range jobsOf(successful, job, succeededIn(inWindow)) {
 		for _, j := range jobs {
@@ -227,6 +229,9 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 			for k := range j.Steps {
 				if st := &j.Steps[k]; !st.StartedAt.IsZero() && st.Conclusion != conclusionSkipped {
 					steps[st.Name] = append(steps[st.Name], st.Duration())
+					if timed(j) {
+						timedSteps[st.Name] += st.Duration()
+					}
 				}
 			}
 		}
@@ -240,7 +245,7 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 			RunnerHoursPerWeek: shardTime[name].Hours() / weeks,
 		})
 	}
-	v.Steps = jobStepRows(steps, jobTime)
+	v.Steps = jobStepRows(steps, timedSteps, jobTime)
 	for start := since; start.Before(until); start = start.AddDate(0, 0, 7) {
 		end := start.AddDate(0, 0, 7)
 		if end.After(until) {
@@ -331,8 +336,9 @@ func share(part, whole time.Duration) float64 {
 	return 100 * float64(part) / float64(whole)
 }
 
-// jobStepRows ranks step names by their total time.
-func jobStepRows(steps map[string][]time.Duration, jobTime time.Duration) []StepRow {
+// jobStepRows ranks step names by their total time, each with its time in
+// timed jobs as a share of jobTime.
+func jobStepRows(steps map[string][]time.Duration, timedSteps map[string]time.Duration, jobTime time.Duration) []StepRow {
 	totals := make(map[string]time.Duration, len(steps))
 	rows := make([]StepRow, 0, len(steps))
 	for name, durations := range steps {
@@ -342,7 +348,7 @@ func jobStepRows(steps map[string][]time.Duration, jobTime time.Duration) []Step
 		}
 		rows = append(rows, StepRow{
 			Name: name, Runs: len(durations), Typical: Duration(percentile(durations, 50)), Slow: Duration(percentile(durations, 95)),
-			PctOfJobTime: share(totals[name], jobTime),
+			PctOfJobTime: share(timedSteps[name], jobTime),
 		})
 	}
 	slices.SortFunc(rows, func(a, b StepRow) int {
