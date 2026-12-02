@@ -92,7 +92,7 @@ func BuildStepView(step string, workflowNames map[int64]string, successful, all 
 		v.Jobs = append(v.Jobs, row)
 	}
 	slices.SortFunc(v.Jobs, func(a, b StepJobRow) int {
-		return cmp.Or(cmp.Compare(b.RunnerHoursPerWeek, a.RunnerHoursPerWeek), cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.Job, b.Job))
+		return cmp.Or(cmp.Compare(b.RunnerHoursPerWeek, a.RunnerHoursPerWeek), cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.Job, b.Job), cmp.Compare(a.WorkflowID, b.WorkflowID))
 	})
 	return v
 }

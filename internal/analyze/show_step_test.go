@@ -58,3 +58,21 @@ func TestBuildStepView_ListsEveryJobTheStepRunsIn(t *testing.T) {
 	assert.Equal(t, Duration(10*s), v.Total.Typical)
 	assert.InDelta(t, 130.0/3600/2, v.Total.RunnerHoursPerWeek, 1e-9)
 }
+
+func TestBuildStepView_RowsOfWorkflowsThatShareANameKeepTheirOrder(t *testing.T) {
+	s := time.Second
+	details := []model.RunDetail{
+		checkoutRun(1, "success", 0, map[string]time.Duration{"build": 60 * s}),
+		checkoutRun(2, "success", 1, map[string]time.Duration{"build": 30 * s}),
+		checkoutRun(2, "success", 2, map[string]time.Duration{"build": 30 * s}),
+	}
+	for i := range details {
+		details[i].Run.ID = int64(i + 1)
+	}
+
+	for range 50 {
+		v := BuildStepView("checkout", map[int64]string{1: "CI", 2: "CI"}, details, details, overviewStart, overviewEnd)
+		require.Len(t, v.Jobs, 2)
+		require.Equal(t, int64(1), v.Jobs[0].WorkflowID)
+	}
+}
