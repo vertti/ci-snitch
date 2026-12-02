@@ -41,6 +41,9 @@ func (s *Service) Show(ctx context.Context, opts *Options, name string) (*analyz
 		Since: opts.Since, Incomplete: sc.incomplete, RetryAt: latestRetryTime(sc.diags),
 	}
 	v.Diagnostics = sc.diags
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return v, nil
 }
 
