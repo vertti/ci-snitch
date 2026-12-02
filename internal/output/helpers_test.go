@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,7 +66,7 @@ func TestGroupByType_BucketsEveryTypeAFormatPrints(t *testing.T) {
 
 	bucketed := 0
 	for _, typ := range analyze.AllTypes {
-		g := groupByType([]analyze.Finding{{Type: typ}})
+		g := groupByType([]analyze.Finding{{Type: typ}}, time.Time{})
 		n := len(g.Summaries) + len(g.Steps) + len(g.Pipelines) + len(g.Changepoints) + len(g.StepRegressions) + len(g.Failures)
 		if slices.Contains(jsonOnly, typ) {
 			assert.Zero(t, n, "%s is JSON only", typ)
@@ -135,7 +136,7 @@ func TestGroupByType_HidesSeriesWithTooFewRuns(t *testing.T) {
 		{Type: analyze.TypeFailure, Title: "2 of 19 failed", Detail: analyze.FailureDetail{TotalRuns: 19, FailureCount: 2}},
 		{Type: analyze.TypeFailure, Title: "3 of 5 failed", Detail: analyze.FailureDetail{TotalRuns: 5, FailureCount: 3}},
 		{Type: analyze.TypeFailure, Title: "1 of 20 failed", Detail: analyze.FailureDetail{TotalRuns: 20, FailureCount: 1}},
-	})
+	}, time.Time{})
 
 	var shown []string
 	for _, f := range slices.Concat(g.Steps, g.Pipelines, g.Failures) {

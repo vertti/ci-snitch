@@ -34,9 +34,13 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 		_, _ = fmt.Fprintf(w, "**PARTIAL DATA:** %s\n\n", notice)
 	}
 
-	g := groupByType(result.Findings)
+	g := groupByType(result.Findings, result.Meta.TimeRange[1])
 
 	llmWritePriorityFindings(w, &g)
+	if len(g.Speedups) > 0 {
+		_, _ = fmt.Fprintln(w)
+		mdWriteFaster(w, g.Speedups, result.Meta.TimeRange[1])
+	}
 	if note := oscillatingNote(g.Changepoints); note != "" {
 		_, _ = fmt.Fprintf(w, "\n%s.\n", note)
 	}

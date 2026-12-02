@@ -3,6 +3,7 @@ package output
 import (
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
 )
@@ -25,12 +26,13 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 		_, _ = fmt.Fprintf(w, "> **Partial data:** %s\n\n", notice)
 	}
 
-	g := groupByType(result.Findings)
+	g := groupByType(result.Findings, result.Meta.TimeRange[1])
 
 	if result.Overview != nil {
 		writeOverviewMD(w, result.Overview, false)
 	}
 	mdWriteSummaries(w, g.Summaries)
+	mdWriteFaster(w, g.Speedups, result.Meta.TimeRange[1])
 	mdWriteChangepoints(w, g.Changepoints, m.Verbose)
 	mdWriteStepRegressions(w, g.StepRegressions)
 	mdWriteFailures(w, g.Failures)
@@ -68,13 +70,25 @@ func mdWriteSummaries(w io.Writer, findings []analyze.Finding) {
 
 // mdWriteChangepoints lists the shifts that still stand, as the table does;
 // what it leaves out (oscillating, minor, reverted) is counted.
+func mdWriteFaster(w io.Writer, speedups []analyze.Finding, end time.Time) {
+	if len(speedups) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "## Faster in the last week (%d)\n", len(speedups))
+	for _, f := range speedups {
+		d, _ := f.Detail.(analyze.ChangePointDetail)
+		_, _ = fmt.Fprintf(w, "- %s\n", fasterLine(&d, end))
+	}
+	_, _ = fmt.Fprintln(w)
+}
+
 func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) {
 	var notable, minor []analyze.Finding
 	for _, f := range findings {
 		d, _ := f.Detail.(analyze.ChangePointDetail)
 		switch {
 		case d.Category == analyze.CategoryOscillating:
-		case f.Severity == analyze.SeverityInfo, d.Category == analyze.CategoryMinor, d.Category == analyze.CategoryReverted:
+		case f.Severity == analyze.SeverityInfo, d.Category == analyze.CategoryMinor:
 			minor = append(minor, f)
 		default:
 			notable = append(notable, f)
@@ -104,7 +118,7 @@ func mdWriteChangepoints(w io.Writer, findings []analyze.Finding, verbose bool) 
 		if len(minor) == 1 {
 			plural = ""
 		}
-		_, _ = fmt.Fprintf(w, "_%d minor or reverted change point%s hidden — use -v to include them._\n\n", len(minor), plural)
+		_, _ = fmt.Fprintf(w, "_%d minor change point%s hidden — use -v to include them._\n\n", len(minor), plural)
 	}
 }
 
