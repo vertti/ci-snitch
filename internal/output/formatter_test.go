@@ -180,7 +180,7 @@ func TestMarkdown_VerboseShowsMinorChangepoints(t *testing.T) {
 	var quiet bytes.Buffer
 	require.NoError(t, MarkdownFormatter{}.Format(&quiet, result))
 	assert.NotContains(t, quiet.String(), "tiny-job")
-	assert.Contains(t, quiet.String(), "1 minor or reverted change point", "hidden findings should be counted, not invisible")
+	assert.Contains(t, quiet.String(), "1 minor change point", "hidden findings should be counted, not invisible")
 }
 
 func TestMarkdownFormatter(t *testing.T) {
@@ -469,35 +469,6 @@ func TestProgress_NonTTYWritesLines(t *testing.T) {
 	assert.NotContains(t, string(out), "\033[", "no ANSI escapes on a non-TTY")
 }
 
-func TestMarkdownFormatter_SpeedupArrow(t *testing.T) {
-	result := analyze.AnalysisResult{
-		Findings: []analyze.Finding{
-			{
-				Type: "changepoint", Severity: analyze.SeverityWarning,
-				Detail: analyze.ChangePointDetail{
-					JobName: "deploy", ChangeIdx: 10,
-					BeforeMean: dur(10 * time.Minute), AfterMean: dur(7 * time.Minute),
-					PctChange: -30, Direction: analyze.DirectionSpeedup,
-					PValue: 0.01, CommitSHA: "11223344aabbccdd",
-					Date: time.Date(2026, 4, 2, 0, 0, 0, 0, time.UTC),
-				},
-			},
-		},
-		Meta: analyze.ResultMeta{
-			TotalRuns: 50,
-			TimeRange: [2]time.Time{time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)},
-		},
-	}
-
-	var buf bytes.Buffer
-	err := MarkdownFormatter{}.Format(&buf, &result)
-	require.NoError(t, err)
-
-	out := buf.String()
-	assert.Contains(t, out, "▼")
-	assert.NotContains(t, out, "speedup")
-}
-
 func TestLLMFormatter_AllSections(t *testing.T) {
 	var buf bytes.Buffer
 	err := LLMFormatter{}.Format(&buf, richTestResult())
@@ -526,7 +497,7 @@ func TestGroupByType(t *testing.T) {
 		{Type: analyze.TypeSteps},
 	}
 
-	g := groupByType(findings)
+	g := groupByType(findings, time.Time{})
 	assert.Len(t, g.Summaries, 2)
 	assert.Len(t, g.Changepoints, 1)
 	assert.Len(t, g.Failures, 1)
@@ -876,40 +847,6 @@ func TestFormatters_NameTheWorkflowOfAJobWithAChangePoint(t *testing.T) {
 	}
 }
 
-func regressionAndRevertedShift() *analyze.AnalysisResult {
-	shift := func(job, category string) analyze.Finding {
-		return analyze.Finding{
-			Type: analyze.TypeChangepoint, Severity: analyze.SeverityCritical,
-			Detail: analyze.ChangePointDetail{
-				WorkflowName: "CI", JobName: job, Direction: analyze.DirectionSlowdown, Category: category,
-				BeforeMean: dur(5 * time.Minute), AfterMean: dur(8 * time.Minute), PctChange: 60, PValue: 0.001,
-				Persistence: analyze.PersistencePersistent, PostChangeRuns: 20, CommitSHA: "aabbccdd11223344",
-			},
-		}
-	}
-	return &analyze.AnalysisResult{
-		Findings: []analyze.Finding{shift("still-slow", analyze.CategoryRegression), shift("back-to-normal", analyze.CategoryReverted)},
-		Meta:     analyze.ResultMeta{TotalRuns: 100},
-	}
-}
-
-func TestTableAndMarkdown_HideRevertedShiftsUnlessVerbose(t *testing.T) {
-	pal := plainPalette()
-	for name, formatters := range map[string][2]Formatter{
-		"table":    {TableFormatter{pal: &pal}, TableFormatter{pal: &pal, Verbose: true}},
-		"markdown": {MarkdownFormatter{}, MarkdownFormatter{Verbose: true}},
-	} {
-		var quiet, verbose bytes.Buffer
-		require.NoError(t, formatters[0].Format(&quiet, regressionAndRevertedShift()), name)
-		require.NoError(t, formatters[1].Format(&verbose, regressionAndRevertedShift()), name)
-
-		assert.Contains(t, quiet.String(), "still-slow", name)
-		assert.NotContains(t, quiet.String(), "back-to-normal", name)
-		assert.Regexp(t, `1 minor or reverted change point`, quiet.String(), name)
-		assert.Contains(t, verbose.String(), "back-to-normal", name)
-	}
-}
-
 func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *testing.T) {
 	shift := func(job, category string, pct float64) analyze.Finding {
 		return analyze.Finding{
@@ -942,7 +879,7 @@ func TestMarkdown_SummarizesOscillatingJobsInsteadOfListingTheirChangePoints(t *
 	assert.NotContains(t, out, "+41%")
 	assert.NotContains(t, out, "+45%")
 	assert.Contains(t, out, "4 change points on 2 oscillating jobs left out")
-	assert.Contains(t, out, "1 minor or reverted change point hidden")
+	assert.Contains(t, out, "1 minor change point hidden")
 }
 
 func TestLLMFormatter_CountsOscillatingJobsInOneLine(t *testing.T) {

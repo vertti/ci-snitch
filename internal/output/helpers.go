@@ -63,6 +63,9 @@ type groupedFindings struct {
 	// StepRegressions are ordered by how much time the step gained, largest first.
 	StepRegressions []analyze.Finding
 	Failures        []analyze.Finding
+	// Speedups are the jobs that got faster in the last week, the largest
+	// saving first.
+	Speedups []analyze.Finding
 }
 
 func enoughRuns(f *analyze.Finding) bool {
@@ -79,11 +82,21 @@ func enoughRuns(f *analyze.Finding) bool {
 
 // groupByType splits findings into typed buckets, without the series that
 // have too few runs to print.
-func groupByType(findings []analyze.Finding) groupedFindings {
+// groupByType splits the findings the human formats print; end is when the
+// scanned runs end.
+func groupByType(findings []analyze.Finding, end time.Time) groupedFindings {
 	var g groupedFindings
 	for _, f := range findings {
 		if !enoughRuns(&f) {
 			continue
+		}
+		if d, ok := f.Detail.(analyze.ChangePointDetail); ok && f.Type == analyze.TypeChangepoint {
+			if d.Category == analyze.CategorySpeedup && !d.Date.Before(end.Add(-speedupsShownFor)) {
+				g.Speedups = append(g.Speedups, f)
+			}
+			if d.Category == analyze.CategoryReverted || (d.Direction == analyze.DirectionSpeedup && d.Category != analyze.CategoryOscillating) {
+				continue
+			}
 		}
 		switch f.Type {
 		case analyze.TypeSummary:
@@ -106,7 +119,35 @@ func groupByType(findings []analyze.Finding) groupedFindings {
 		return cmp.Or(cmp.Compare(bd.AfterMean-bd.BeforeMean, ad.AfterMean-ad.BeforeMean),
 			cmp.Compare(changePointLabel(&ad), changePointLabel(&bd)))
 	})
+	slices.SortStableFunc(g.Speedups, func(a, b analyze.Finding) int {
+		ad, _ := a.Detail.(analyze.ChangePointDetail)
+		bd, _ := b.Detail.(analyze.ChangePointDetail)
+		return cmp.Or(cmp.Compare(savedPerWeek(&bd, end), savedPerWeek(&ad, end)),
+			cmp.Compare(changePointLabel(&ad), changePointLabel(&bd)))
+	})
+	g.Speedups = g.Speedups[:min(len(g.Speedups), maxSpeedupsShown)]
 	return g
+}
+
+const (
+	speedupsShownFor = 7 * 24 * time.Hour
+	maxSpeedupsShown = 5
+)
+
+// savedPerWeek is the runner time a speedup saves a week: the level it left
+// minus today's, over the runs a week since it.
+func savedPerWeek(d *analyze.ChangePointDetail, end time.Time) time.Duration {
+	weeks := max(end.Sub(d.Date), 24*time.Hour).Hours() / (7 * 24)
+	return time.Duration(float64(d.PriorLevel-d.CurrentLevel) * float64(d.PostChangeRuns) / weeks)
+}
+
+// fasterLine is one speedup: what got faster, by how much, since when, and
+// what it saves.
+func fasterLine(d *analyze.ChangePointDetail, end time.Time) string {
+	return fmt.Sprintf("%s %+.0f%% (%s -> %s) since %s, saves %s runner hours per week",
+		changePointLabel(d), float64(d.CurrentLevel-d.PriorLevel)/float64(max(d.PriorLevel, 1))*100,
+		fmtDur(d.PriorLevel), fmtDur(d.CurrentLevel),
+		d.Date.Format("2006-01-02"), fmtNumber(savedPerWeek(d, end).Hours()))
 }
 
 // changePointLabel names the job a change point is in and, for a step's, the step.

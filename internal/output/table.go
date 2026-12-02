@@ -38,7 +38,7 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		return out.Err()
 	}
 
-	g := groupByType(result.Findings)
+	g := groupByType(result.Findings, result.Meta.TimeRange[1])
 
 	if len(g.Summaries) > 0 {
 		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
@@ -64,6 +64,14 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 		p.writeFailureTable(w, g.Failures)
 	}
 
+	if len(g.Speedups) > 0 {
+		_, _ = fmt.Fprintf(w, "%s── Faster in the last week (%d) ──%s\n", p.dim, len(g.Speedups), p.reset)
+		for _, f := range g.Speedups {
+			d, _ := f.Detail.(analyze.ChangePointDetail)
+			_, _ = fmt.Fprintf(w, "  %s▼%s %s\n", p.green, p.reset, fasterLine(&d, result.Meta.TimeRange[1]))
+		}
+		_, _ = fmt.Fprintln(w)
+	}
 	if len(g.Changepoints) > 0 {
 		p.writeChangePointTable(w, g.Changepoints, t.Verbose)
 	}
@@ -386,9 +394,9 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		}
 		switch d.Category {
 		case analyze.CategoryOscillating:
-		case analyze.CategoryMinor, analyze.CategoryReverted:
+		case analyze.CategoryMinor:
 			minor = append(minor, f)
-		default: // regression, speedup
+		default:
 			actionable = append(actionable, f)
 		}
 	}
@@ -409,11 +417,11 @@ func (p *palette) writeChangePointTable(w io.Writer, findings []analyze.Finding,
 		if oscillating != "" {
 			_, _ = fmt.Fprintln(w)
 		}
-		_, _ = fmt.Fprintf(w, "%s── Change Points (minor or reverted, %d) ──%s\n", p.dim, len(minor), p.reset)
+		_, _ = fmt.Fprintf(w, "%s── Change Points (minor, %d) ──%s\n", p.dim, len(minor), p.reset)
 		p.writeChangePointRows(w, minor)
 		_, _ = fmt.Fprintln(w)
 	case len(minor) > 0:
-		_, _ = fmt.Fprintf(w, "  %s(%d minor or reverted change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
+		_, _ = fmt.Fprintf(w, "  %s(%d minor change points hidden, use -v to show)%s\n\n", p.dim, len(minor), p.reset)
 	case oscillating != "":
 		_, _ = fmt.Fprintln(w)
 	}
@@ -445,9 +453,6 @@ func (p *palette) writeChangePointRows(w io.Writer, findings []analyze.Finding) 
 			continue
 		}
 		direction := styled{"▲", p.red}
-		if d.Direction == analyze.DirectionSpeedup {
-			direction = styled{"▼", p.green}
-		}
 		status := p.formatPersistence(&d)
 		if d.Slowdowns > 1 {
 			status += fmt.Sprintf(" (%d slowdowns)", d.Slowdowns)
