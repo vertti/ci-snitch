@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/vertti/ci-snitch/internal/analyze"
 	"github.com/vertti/ci-snitch/internal/model"
 	"github.com/vertti/ci-snitch/internal/output"
 )
@@ -58,11 +59,13 @@ func TestShow_FetchesTheNamedWorkflowAloneAndNoRunsBeforeTheWindow(t *testing.T)
 	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "Docs")
 
 	require.NoError(t, err)
-	assert.Equal(t, "Docs", v.Workflow)
+	wv, ok := v.(*analyze.WorkflowView)
+	require.True(t, ok)
+	assert.Equal(t, "Docs", wv.Workflow)
 	assert.Equal(t, []int64{2}, f.hydratedIDs)
 	assert.Empty(t, f.topUps)
-	require.NotNil(t, v.TypicalRun)
-	assert.Equal(t, int64(2), v.TypicalRun.RunID)
+	require.NotNil(t, wv.TypicalRun)
+	assert.Equal(t, int64(2), wv.TypicalRun.RunID)
 }
 
 func TestShow_RecordsMissingRunDetailsInMeta(t *testing.T) {
@@ -73,6 +76,90 @@ func TestShow_RecordsMissingRunDetailsInMeta(t *testing.T) {
 	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "CI")
 
 	require.NoError(t, err)
-	require.Len(t, v.Meta.Incomplete, 1)
-	assert.Equal(t, 1, v.Meta.Incomplete[0].Hydrated)
+	wv, ok := v.(*analyze.WorkflowView)
+	require.True(t, ok)
+	require.Len(t, wv.Meta.Incomplete, 1)
+	assert.Equal(t, 1, wv.Meta.Incomplete[0].Hydrated)
+}
+
+// twoWorkflowsWithABuild is CI (ID 1) and Docs (ID 2), each with a run whose
+// job is named build; Docs' runs also have a lint job.
+func twoWorkflowsWithABuild() *fakeFetcher {
+	ci := fakeRunDetail(1, "success")
+	docs := fakeRunDetail(2, "success")
+	docs.Run.WorkflowID, docs.Run.WorkflowName = 2, "Docs"
+	lint := docs.Jobs[0]
+	lint.Name = "lint (ubuntu)"
+	docs.Jobs = append(docs.Jobs, lint)
+	f := fetcherFor(ci, docs)
+	f.workflows = append(f.workflows, model.Workflow{ID: 2, Name: "Docs"})
+	f.runs = map[int64][]model.WorkflowRun{1: {ci.Run}, 2: {docs.Run}}
+	return f
+}
+
+func TestShow_ANameNoWorkflowHasIsAJob(t *testing.T) {
+	f := twoWorkflowsWithABuild()
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "LINT")
+
+	require.NoError(t, err)
+	jv, ok := v.(*analyze.JobView)
+	require.True(t, ok)
+	assert.Equal(t, "Docs", jv.Workflow)
+	assert.Equal(t, "lint", jv.Job)
+	assert.ElementsMatch(t, []int64{1, 2}, f.hydratedIDs, "every workflow is fetched to find the job")
+	assert.Empty(t, f.topUps)
+}
+
+func TestShow_AJobInSeveralWorkflowsListsThem(t *testing.T) {
+	svc := &Service{Client: twoWorkflowsWithABuild(), Prog: output.NewProgressQuiet()}
+
+	_, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "build")
+
+	require.EqualError(t, err, `"build" matches 2 jobs: build (CI), build (Docs); name the workflow with --workflow`)
+}
+
+func TestShow_TheWorkflowFlagLooksForTheJobInThatWorkflowAlone(t *testing.T) {
+	f := twoWorkflowsWithABuild()
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour), Workflow: "docs"}, "build")
+
+	require.NoError(t, err)
+	jv, ok := v.(*analyze.JobView)
+	require.True(t, ok)
+	assert.Equal(t, "Docs", jv.Workflow)
+	assert.Equal(t, []int64{2}, f.hydratedIDs)
+}
+
+func TestShow_NoWorkflowOrJobMatches(t *testing.T) {
+	svc := &Service{Client: twoWorkflowsWithABuild(), Prog: output.NewProgressQuiet()}
+
+	_, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "deploy")
+
+	require.EqualError(t, err, `no workflow or job matches "deploy"; workflows: CI, Docs`)
+}
+
+func TestResolveJob_AnExactNameBeatsAPartOfAnother(t *testing.T) {
+	details := []model.RunDetail{fakeRunDetail(1, "success")}
+	details[0].Jobs = append(details[0].Jobs, model.Job{Name: "build docs"})
+
+	got, err := resolveJob(details, map[int64]string{1: "CI"}, "build")
+
+	require.NoError(t, err)
+	assert.Equal(t, jobUnit{workflowID: 1, job: "build"}, got)
+}
+
+func TestShow_AJobNamesOnlyItsOwnWorkflowAsMissingRunDetails(t *testing.T) {
+	f := twoWorkflowsWithABuild()
+	f.details = f.details[1:]
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "lint")
+
+	require.NoError(t, err)
+	jv, ok := v.(*analyze.JobView)
+	require.True(t, ok)
+	assert.Empty(t, jv.Meta.Incomplete, "CI's missing run is not the lint job's")
 }

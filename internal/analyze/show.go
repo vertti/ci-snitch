@@ -2,15 +2,23 @@ package analyze
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/diag"
 	"github.com/vertti/ci-snitch/internal/model"
+	"github.com/vertti/ci-snitch/internal/preprocess"
 )
+
+// View is what `show` prints: a WorkflowView or a JobView.
+type View interface {
+	Diags() []diag.Diagnostic
+}
 
 // WorkflowView is one workflow as `show` prints it.
 type WorkflowView struct {
+	Kind     string `json:"kind"`
 	Workflow string `json:"workflow"`
 	Path     string `json:"path"`
 	// Jobs is the workflow's own overview: it holds all of its job time, so
@@ -55,7 +63,7 @@ type WeekRow struct {
 // until: successful as the analyzers time them, all as every run selected.
 func BuildWorkflowView(wf model.Workflow, successful, all []model.RunDetail, since, until time.Time) *WorkflowView {
 	v := &WorkflowView{
-		Workflow: wf.Name, Path: wf.Path,
+		Kind: "workflow", Workflow: wf.Name, Path: wf.Path,
 		Jobs:       BuildOverview(successful, all, map[int64]string{wf.ID: wf.Name}, since, until),
 		TypicalRun: typicalRun(successful, since, until),
 	}
@@ -117,4 +125,182 @@ func typicalRun(successful []model.RunDetail, since, until time.Time) *Waterfall
 		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.Name, b.Name))
 	})
 	return w
+}
+
+// Diags implements View.
+func (v *WorkflowView) Diags() []diag.Diagnostic { return v.Diagnostics }
+
+// JobView is one job of a workflow, its matrix shards together, as `show`
+// prints it.
+type JobView struct {
+	Kind     string `json:"kind"`
+	Workflow string `json:"workflow"`
+	// Job is the job's name without matrix values.
+	Job         string            `json:"job"`
+	Shards      []ShardRow        `json:"shards"`
+	Steps       []StepRow         `json:"steps"`
+	Weeks       []WeekRow         `json:"weeks"`
+	Meta        ResultMeta        `json:"meta"`
+	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+}
+
+// Diags implements View.
+func (v *JobView) Diags() []diag.Diagnostic { return v.Diagnostics }
+
+// ShardRow is one matrix variant of a job. Runs counts every run it executed
+// in; Typical and Slow time it in successful runs.
+type ShardRow struct {
+	Name               string   `json:"name"`
+	Runs               int      `json:"runs"`
+	Typical            Duration `json:"typical"`
+	Slow               Duration `json:"slow"`
+	RunnerHoursPerWeek float64  `json:"runner_hours_per_week"`
+}
+
+// StepRow is one step name over every shard of a job in successful runs.
+type StepRow struct {
+	Name         string   `json:"name"`
+	Runs         int      `json:"runs"`
+	Typical      Duration `json:"typical"`
+	Slow         Duration `json:"slow"`
+	PctOfJobTime float64  `json:"pct_of_job_time"`
+}
+
+// JobBase is a job's name without its matrix values; a job named by its
+// matrix values alone keeps its name.
+func JobBase(name string) string {
+	if base, _ := preprocess.ParseMatrixJobName(name); base != "" {
+		return base
+	}
+	return name
+}
+
+// BuildJobView describes the jobs of wf whose name without matrix values is
+// job, from the runs created from since up to until.
+func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDetail, since, until time.Time) *JobView {
+	v := &JobView{Kind: "job", Workflow: wf.Name, Job: job}
+	inWindow := func(run *model.WorkflowRun) bool {
+		return run.WorkflowID == wf.ID && !run.CreatedAt.Before(since) && run.CreatedAt.Before(until)
+	}
+	shardRuns := make(map[string]int)
+	shardTime := make(map[string]time.Duration)
+	for _, jobs := range jobsOf(all, job, inWindow) {
+		for _, j := range jobs {
+			shardRuns[j.Name]++
+			shardTime[j.Name] += j.Duration()
+		}
+	}
+	shardTimed := make(map[string][]time.Duration)
+	steps := make(map[string][]time.Duration)
+	var jobTime time.Duration
+	for _, jobs := range jobsOf(successful, job, succeededIn(inWindow)) {
+		for _, j := range jobs {
+			shardTimed[j.Name] = append(shardTimed[j.Name], j.Duration())
+			jobTime += j.Duration()
+			for k := range j.Steps {
+				if st := &j.Steps[k]; !st.StartedAt.IsZero() && st.Conclusion != conclusionSkipped {
+					steps[st.Name] = append(steps[st.Name], st.Duration())
+				}
+			}
+		}
+	}
+	weeks := until.Sub(since).Hours() / (7 * 24)
+	for _, name := range slices.Sorted(maps.Keys(shardRuns)) {
+		timed := shardTimed[name]
+		slices.Sort(timed)
+		v.Shards = append(v.Shards, ShardRow{
+			Name: name, Runs: shardRuns[name], Typical: Duration(percentile(timed, 50)), Slow: Duration(percentile(timed, 95)),
+			RunnerHoursPerWeek: shardTime[name].Hours() / weeks,
+		})
+	}
+	v.Steps = jobStepRows(steps, jobTime)
+	for start := since; start.Before(until); start = start.AddDate(0, 0, 7) {
+		end := start.AddDate(0, 0, 7)
+		if end.After(until) {
+			end = until
+		}
+		v.Weeks = append(v.Weeks, jobWeekRow(job, successful, all, start, end, wf.ID))
+	}
+	return v
+}
+
+// jobsOf is, per run that passes keep, its jobs named job without matrix
+// values that ran; runs where none ran are left out.
+func jobsOf(details []model.RunDetail, job string, keep func(*model.WorkflowRun) bool) [][]*model.Job {
+	var out [][]*model.Job
+	for i := range details {
+		if !keep(&details[i].Run) {
+			continue
+		}
+		var jobs []*model.Job
+		for k := range details[i].Jobs {
+			j := &details[i].Jobs[k]
+			if j.Conclusion != conclusionSkipped && j.Duration() > 0 && JobBase(j.Name) == job {
+				jobs = append(jobs, j)
+			}
+		}
+		if len(jobs) > 0 {
+			out = append(out, jobs)
+		}
+	}
+	return out
+}
+
+func succeededIn(inWindow func(*model.WorkflowRun) bool) func(*model.WorkflowRun) bool {
+	return func(run *model.WorkflowRun) bool { return run.Conclusion == conclusionSuccess && inWindow(run) }
+}
+
+// span is the time from the first of jobs' starts to the last of their ends.
+func span(jobs []*model.Job) time.Duration {
+	start, end := jobs[0].StartedAt, jobs[0].CompletedAt
+	for _, j := range jobs[1:] {
+		if j.StartedAt.Before(start) {
+			start = j.StartedAt
+		}
+		if j.CompletedAt.After(end) {
+			end = j.CompletedAt
+		}
+	}
+	return end.Sub(start)
+}
+
+func jobWeekRow(job string, successful, all []model.RunDetail, start, end time.Time, workflowID int64) WeekRow {
+	inWeek := func(run *model.WorkflowRun) bool {
+		return run.WorkflowID == workflowID && !run.CreatedAt.Before(start) && run.CreatedAt.Before(end)
+	}
+	row := WeekRow{Start: start, End: end}
+	var runnerTime time.Duration
+	for _, jobs := range jobsOf(all, job, inWeek) {
+		row.Runs++
+		for _, j := range jobs {
+			runnerTime += j.Duration()
+		}
+	}
+	var spans []time.Duration
+	for _, jobs := range jobsOf(successful, job, succeededIn(inWeek)) {
+		spans = append(spans, span(jobs))
+	}
+	slices.Sort(spans)
+	row.Typical, row.Slow, row.RunnerHours = Duration(percentile(spans, 50)), Duration(percentile(spans, 95)), runnerTime.Hours()
+	return row
+}
+
+// jobStepRows ranks step names by their total time.
+func jobStepRows(steps map[string][]time.Duration, jobTime time.Duration) []StepRow {
+	totals := make(map[string]time.Duration, len(steps))
+	rows := make([]StepRow, 0, len(steps))
+	for name, durations := range steps {
+		slices.Sort(durations)
+		for _, d := range durations {
+			totals[name] += d
+		}
+		rows = append(rows, StepRow{
+			Name: name, Runs: len(durations), Typical: Duration(percentile(durations, 50)), Slow: Duration(percentile(durations, 95)),
+			PctOfJobTime: 100 * float64(totals[name]) / float64(jobTime),
+		})
+	}
+	slices.SortFunc(rows, func(a, b StepRow) int {
+		return cmp.Or(cmp.Compare(totals[b.Name], totals[a.Name]), cmp.Compare(a.Name, b.Name))
+	})
+	return rows
 }

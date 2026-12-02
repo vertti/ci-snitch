@@ -15,7 +15,7 @@ func showTestView() *analyze.WorkflowView {
 	since := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	m := func(n float64) analyze.Duration { return analyze.Duration(n * float64(time.Minute)) }
 	return &analyze.WorkflowView{
-		Workflow: "CI", Path: ".github/workflows/ci.yml",
+		Kind: "workflow", Workflow: "CI", Path: ".github/workflows/ci.yml",
 		TypicalRun: &analyze.Waterfall{
 			RunID: 1001, CreatedAt: since.AddDate(0, 0, 3), HeadBranch: "main", WallClock: m(16),
 			Jobs: []analyze.WaterfallJob{
@@ -45,6 +45,44 @@ func showTestView() *analyze.WorkflowView {
 	}
 }
 
+func showTestJobView() *analyze.JobView {
+	view := showTestView()
+	m := func(n float64) analyze.Duration { return analyze.Duration(n * float64(time.Minute)) }
+	return &analyze.JobView{
+		Kind: "job", Workflow: "CI", Job: "test",
+		Shards: []analyze.ShardRow{
+			{Name: "test (1)", Runs: 105, Typical: m(11), Slow: m(19), RunnerHoursPerWeek: 13},
+			{Name: "test (2)", Runs: 105, Typical: m(6), Slow: m(9), RunnerHoursPerWeek: 9},
+		},
+		Steps: []analyze.StepRow{
+			{Name: "Run tests", Runs: 210, Typical: m(7), Slow: m(15), PctOfJobTime: 81.5},
+			{Name: "Set up Go", Runs: 210, Typical: m(1), Slow: m(2), PctOfJobTime: 12.2},
+			{Name: "Checkout | fetch", Runs: 210, Typical: m(0.25), Slow: m(0.5), PctOfJobTime: 3},
+		},
+		Weeks: view.Weeks,
+		Meta:  view.Meta,
+	}
+}
+
+func TestGolden_ShowJobTable(t *testing.T) {
+	var buf bytes.Buffer
+	pal := plainPalette()
+	writeJobTable(&buf, showTestJobView(), &pal)
+	checkGolden(t, "show_job_table.golden", buf.Bytes())
+}
+
+func TestGolden_ShowJobMarkdown(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, FormatView(&buf, showTestJobView(), "markdown"))
+	checkGolden(t, "show_job_markdown.golden", buf.Bytes())
+}
+
+func TestFormatView_JSONSaysWhichKindOfViewItIs(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, FormatView(&buf, showTestJobView(), "json"))
+	assert.Contains(t, buf.String(), `"kind": "job"`)
+}
+
 func TestGolden_ShowWorkflowTable(t *testing.T) {
 	var buf bytes.Buffer
 	pal := plainPalette()
@@ -54,19 +92,19 @@ func TestGolden_ShowWorkflowTable(t *testing.T) {
 
 func TestGolden_ShowWorkflowMarkdown(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, FormatWorkflowView(&buf, showTestView(), "markdown"))
+	require.NoError(t, FormatView(&buf, showTestView(), "markdown"))
 	checkGolden(t, "show_workflow_markdown.golden", buf.Bytes())
 }
 
 func TestFormatWorkflowView_JSONListsNoDiagnosticsAsAnEmptyList(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, FormatWorkflowView(&buf, showTestView(), "json"))
+	require.NoError(t, FormatView(&buf, showTestView(), "json"))
 	assert.Contains(t, buf.String(), `"diagnostics": []`)
 	assert.Contains(t, buf.String(), `"typical_run": {`)
 }
 
 func TestFormatWorkflowView_RejectsTheBriefing(t *testing.T) {
-	err := FormatWorkflowView(&bytes.Buffer{}, showTestView(), "llm")
+	err := FormatView(&bytes.Buffer{}, showTestView(), "llm")
 	require.EqualError(t, err, `unknown format "llm" (supported: table, json, markdown)`)
 }
 

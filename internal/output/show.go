@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,39 +15,64 @@ import (
 	"github.com/vertti/ci-snitch/internal/diag"
 )
 
-// ShowFormats are the formats FormatWorkflowView accepts.
+// ShowFormats are the formats FormatView accepts.
 var ShowFormats = []string{formatTable, formatJSON, formatMarkdown}
 
-// FormatWorkflowView writes v in format, one of ShowFormats.
-func FormatWorkflowView(w io.Writer, v *analyze.WorkflowView, format string) error {
-	out := &stickyErrWriter{w: w}
-	switch format {
-	case formatTable:
-		p := paletteFor(w)
-		writeWorkflowTable(out, v, &p)
-	case formatMarkdown:
-		writeWorkflowMD(out, v)
-	case formatJSON:
-		view := *v
-		if view.Diagnostics == nil {
-			view.Diagnostics = []diag.Diagnostic{}
-		}
-		enc := json.NewEncoder(out)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(&view); err != nil {
-			return err
-		}
-	default:
+// FormatView writes v in format, one of ShowFormats.
+func FormatView(w io.Writer, v analyze.View, format string) error {
+	if !slices.Contains(ShowFormats, format) {
 		return fmt.Errorf("unknown format %q (supported: %s)", format, strings.Join(ShowFormats, ", "))
 	}
+	out := &stickyErrWriter{w: w}
+	p := paletteFor(w)
+	switch v := v.(type) {
+	case *analyze.WorkflowView:
+		switch format {
+		case formatTable:
+			writeWorkflowTable(out, v, &p)
+		case formatMarkdown:
+			writeWorkflowMD(out, v)
+		default:
+			view := *v
+			view.Diagnostics = nonNil(view.Diagnostics)
+			return encodeJSON(out, &view)
+		}
+	case *analyze.JobView:
+		switch format {
+		case formatTable:
+			writeJobTable(out, v, &p)
+		case formatMarkdown:
+			writeJobMD(out, v)
+		default:
+			view := *v
+			view.Diagnostics = nonNil(view.Diagnostics)
+			return encodeJSON(out, &view)
+		}
+	}
 	return out.Err()
+}
+
+func nonNil(diags []diag.Diagnostic) []diag.Diagnostic {
+	if diags == nil {
+		return []diag.Diagnostic{}
+	}
+	return diags
+}
+
+func encodeJSON(w *stickyErrWriter, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	return w.Err()
 }
 
 func writeWorkflowTable(w io.Writer, v *analyze.WorkflowView, p *palette) {
 	if notice := partialDataNotice(&v.Meta); notice != "" {
 		_, _ = fmt.Fprintf(w, "%s%sPARTIAL DATA:%s %s\n\n", p.bold, p.yellow, p.reset, notice)
 	}
-	_, _ = fmt.Fprintf(w, "%s%s%s  %s%s%s\n\n", p.bold, v.Workflow, p.reset, p.dim, workflowScope(v, ""), p.reset)
+	_, _ = fmt.Fprintf(w, "%s%s%s  %s%s%s\n\n", p.bold, v.Workflow, p.reset, p.dim, viewScope(v.Path, &v.Meta), p.reset)
 	if r := v.TypicalRun; r != nil {
 		_, _ = fmt.Fprintf(w, "%s── Typical run: %s ──%s\n", p.dim, typicalRunNote(r), p.reset)
 		for _, line := range waterfallLines(r) {
@@ -58,31 +84,11 @@ func writeWorkflowTable(w io.Writer, v *analyze.WorkflowView, p *palette) {
 		p.writeOverview(w, jobsOnly(v.Jobs))
 	}
 	_, _ = fmt.Fprintf(w, "%s── Weekly ──%s\n", p.dim, p.reset)
-	rows := [][]string{{"WEEK OF", "RUNS", "TYPICAL", "SLOW", "RUNNER H"}}
-	for i := range v.Weeks {
-		rows = append(rows, weekCells(&v.Weeks[i]))
-	}
-	widths := make([]int, len(rows[0]))
-	for _, cells := range rows {
-		for i, cell := range cells {
-			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
-		}
-	}
-	for r, cells := range rows {
-		color, reset := "", ""
-		if r == 0 {
-			color, reset = p.dim, p.reset
-		}
-		_, _ = fmt.Fprintf(w, "  %s%-*s", color, widths[0], cells[0])
-		for i := 1; i < len(cells); i++ {
-			_, _ = fmt.Fprintf(w, "  %*s", widths[i], cells[i])
-		}
-		_, _ = fmt.Fprintf(w, "%s\n", reset)
-	}
+	p.writeRows(w, weekRows(v.Weeks))
 }
 
 func writeWorkflowMD(w io.Writer, v *analyze.WorkflowView) {
-	_, _ = fmt.Fprintf(w, "# %s\n\n%s.\n\n", v.Workflow, workflowScope(v, "`"))
+	_, _ = fmt.Fprintf(w, "# %s\n\n%s.\n\n", v.Workflow, viewScope("`"+v.Path+"`", &v.Meta))
 	if notice := partialDataNotice(&v.Meta); notice != "" {
 		_, _ = fmt.Fprintf(w, "> **Partial data:** %s\n\n", notice)
 	}
@@ -96,17 +102,130 @@ func writeWorkflowMD(w io.Writer, v *analyze.WorkflowView) {
 	if v.Jobs != nil {
 		writeOverviewMD(w, jobsOnly(v.Jobs), "Job", false)
 	}
-	_, _ = fmt.Fprint(w, "## Weekly\n\n| Week of | Runs | Typical | Slow | Runner h |\n|---------|------|---------|------|----------|\n")
-	for i := range v.Weeks {
-		_, _ = fmt.Fprintf(w, "| %s |\n", strings.Join(weekCells(&v.Weeks[i]), " | "))
+	_, _ = fmt.Fprint(w, "## Weekly\n\n")
+	writeRowsMD(w, weekRows(v.Weeks))
+}
+
+func writeJobTable(w io.Writer, v *analyze.JobView, p *palette) {
+	if notice := partialDataNotice(&v.Meta); notice != "" {
+		_, _ = fmt.Fprintf(w, "%s%sPARTIAL DATA:%s %s\n\n", p.bold, p.yellow, p.reset, notice)
+	}
+	_, _ = fmt.Fprintf(w, "%s%s%s  %s%s%s\n\n", p.bold, v.Job, p.reset, p.dim, viewScope("job of "+v.Workflow, &v.Meta), p.reset)
+	if len(v.Shards) > 1 {
+		_, _ = fmt.Fprintf(w, "%s── Shards ──%s\n", p.dim, p.reset)
+		p.writeRows(w, shardRows(v.Shards))
+		_, _ = fmt.Fprintln(w)
+	}
+	if len(v.Steps) > 0 {
+		_, _ = fmt.Fprintf(w, "%s── Steps, over every shard of successful runs ──%s\n", p.dim, p.reset)
+		p.writeRows(w, stepRows(v.Steps))
+		_, _ = fmt.Fprintln(w)
+	}
+	_, _ = fmt.Fprintf(w, "%s── Weekly ──%s\n", p.dim, p.reset)
+	p.writeRows(w, weekRows(v.Weeks))
+}
+
+func writeJobMD(w io.Writer, v *analyze.JobView) {
+	_, _ = fmt.Fprintf(w, "# %s\n\n%s.\n\n", v.Job, viewScope("Job of "+v.Workflow, &v.Meta))
+	if notice := partialDataNotice(&v.Meta); notice != "" {
+		_, _ = fmt.Fprintf(w, "> **Partial data:** %s\n\n", notice)
+	}
+	if len(v.Shards) > 1 {
+		_, _ = fmt.Fprint(w, "## Shards\n\n")
+		writeRowsMD(w, shardRows(v.Shards))
+		_, _ = fmt.Fprintln(w)
+	}
+	if len(v.Steps) > 0 {
+		_, _ = fmt.Fprint(w, "## Steps\n\nOver every shard of successful runs.\n\n")
+		writeRowsMD(w, stepRows(v.Steps))
+		_, _ = fmt.Fprintln(w)
+	}
+	_, _ = fmt.Fprint(w, "## Weekly\n\n")
+	writeRowsMD(w, weekRows(v.Weeks))
+}
+
+// viewScope says what a view is, and which runs it was drawn from.
+func viewScope(subject string, meta *analyze.ResultMeta) string {
+	return fmt.Sprintf("%s, %s from %s to %s", subject, plural(meta.TotalRuns, "run"),
+		meta.TimeRange[0].Format("2006-01-02"), meta.TimeRange[1].Format("2006-01-02"))
+}
+
+// writeRows prints a header and rows in aligned columns: the first left,
+// the rest right.
+func (p *palette) writeRows(w io.Writer, rows [][]string) {
+	widths := make([]int, len(rows[0]))
+	for _, cells := range rows {
+		for i, cell := range cells {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	for r, cells := range rows {
+		color, reset := "", ""
+		if r == 0 {
+			color, reset = p.dim, p.reset
+			cells = upper(cells)
+		}
+		_, _ = fmt.Fprintf(w, "  %s%-*s", color, widths[0], cells[0])
+		for i := 1; i < len(cells); i++ {
+			_, _ = fmt.Fprintf(w, "  %*s", widths[i], cells[i])
+		}
+		_, _ = fmt.Fprintf(w, "%s\n", reset)
 	}
 }
 
-// workflowScope says which file the workflow is, quoted by quote, and which
-// runs were read.
-func workflowScope(v *analyze.WorkflowView, quote string) string {
-	return fmt.Sprintf("%s%s%s, %s from %s to %s", quote, v.Path, quote, plural(v.Meta.TotalRuns, "run"),
-		v.Meta.TimeRange[0].Format("2006-01-02"), v.Meta.TimeRange[1].Format("2006-01-02"))
+func upper(cells []string) []string {
+	out := make([]string, len(cells))
+	for i, cell := range cells {
+		out[i] = strings.ToUpper(cell)
+	}
+	return out
+}
+
+// writeRowsMD prints a header and rows as a markdown table.
+func writeRowsMD(w io.Writer, rows [][]string) {
+	for r, cells := range rows {
+		escaped := make([]string, len(cells))
+		for i, cell := range cells {
+			escaped[i] = escMD(cell)
+		}
+		_, _ = fmt.Fprintf(w, "| %s |\n", strings.Join(escaped, " | "))
+		if r == 0 {
+			rules := make([]string, len(cells))
+			for i, cell := range cells {
+				rules[i] = strings.Repeat("-", len(cell))
+			}
+			_, _ = fmt.Fprintf(w, "| %s |\n", strings.Join(rules, " | "))
+		}
+	}
+}
+
+// timedHeader heads a table of rows that are each counted and timed.
+func timedHeader(name, last string) []string {
+	return []string{name, "Runs", "Typical", "Slow", last}
+}
+
+func weekRows(weeks []analyze.WeekRow) [][]string {
+	rows := [][]string{timedHeader("Week of", "Runner h")}
+	for i := range weeks {
+		rows = append(rows, weekCells(&weeks[i]))
+	}
+	return rows
+}
+
+func shardRows(shards []analyze.ShardRow) [][]string {
+	rows := [][]string{timedHeader("Shard", "Runner h/week")}
+	for _, s := range shards {
+		rows = append(rows, []string{s.Name, strconv.Itoa(s.Runs), fmtDur(s.Typical), fmtDur(s.Slow), fmtNumber(s.RunnerHoursPerWeek)})
+	}
+	return rows
+}
+
+func stepRows(steps []analyze.StepRow) [][]string {
+	rows := [][]string{timedHeader("Step", "Share")}
+	for _, s := range steps {
+		rows = append(rows, []string{s.Name, strconv.Itoa(s.Runs), fmtDur(s.Typical), fmtDur(s.Slow), fmt.Sprintf("%.0f%%", s.PctOfJobTime)})
+	}
+	return rows
 }
 
 func typicalRunNote(r *analyze.Waterfall) string {
