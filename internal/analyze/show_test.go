@@ -148,3 +148,15 @@ func TestBuildJobView_AStepUnderASecondCountsAndASkippedOneDoesNot(t *testing.T)
 	assert.Equal(t, "echo", v.Steps[0].Name)
 	assert.Equal(t, 1, v.Steps[0].Runs)
 }
+
+func TestJobBase(t *testing.T) {
+	for name, want := range map[string]string{
+		"test (1)":                "test",
+		"(linux)":                 "(linux)",
+		"caller / test (linux)":   "caller / test",
+		"caller (linux) / build":  "caller / build",
+		"caller (linux) / (unit)": "caller / (unit)",
+	} {
+		assert.Equal(t, want, JobBase(name), name)
+	}
+}

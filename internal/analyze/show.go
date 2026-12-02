@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/diag"
@@ -166,13 +167,17 @@ type StepRow struct {
 	PctOfJobTime float64  `json:"pct_of_job_time"`
 }
 
-// JobBase is a job's name without its matrix values; a job named by its
-// matrix values alone keeps its name.
+// JobBase is a job's name without its matrix values, taken from the caller
+// and the called job of a reusable workflow alike; a name made of matrix
+// values alone stays.
 func JobBase(name string) string {
-	if base, _ := preprocess.ParseMatrixJobName(name); base != "" {
-		return base
+	parts := strings.Split(name, " / ")
+	for i, part := range parts {
+		if base, _ := preprocess.ParseMatrixJobName(part); base != "" {
+			parts[i] = base
+		}
 	}
-	return name
+	return strings.Join(parts, " / ")
 }
 
 // BuildJobView describes the jobs of wf whose name without matrix values is
