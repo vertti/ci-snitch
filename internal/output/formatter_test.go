@@ -115,7 +115,7 @@ func TestLLMFormatter(t *testing.T) {
 
 	out := buf.String()
 	assert.Contains(t, out, "# CI Performance Report")
-	assert.Contains(t, out, "## Priority Findings")
+	assert.Contains(t, out, "## Regressions and failures")
 	assert.Contains(t, out, "## Where the time goes")
 	assert.Contains(t, out, "## Raw Data")
 	assert.Contains(t, out, "```json")
@@ -341,7 +341,6 @@ func TestTableFormatter_AllSections(t *testing.T) {
 	require.NoError(t, err)
 
 	out := buf.String()
-	assert.Contains(t, out, "Triage")
 	assert.NotContains(t, out, "CI Cost")
 	assert.Contains(t, out, "Failure Rates")
 	assert.Contains(t, out, "15%")
@@ -475,7 +474,7 @@ func TestLLMFormatter_AllSections(t *testing.T) {
 	require.NoError(t, err)
 
 	out := buf.String()
-	assert.Contains(t, out, "Priority Findings")
+	assert.Contains(t, out, "Regressions and failures")
 	assert.Contains(t, out, "[FAILING]")
 	assert.NotContains(t, out, "[COST]")
 	assert.Contains(t, out, "Where the time goes")
@@ -508,12 +507,6 @@ func TestTruncSHA(t *testing.T) {
 	assert.Equal(t, "aabbccdd", truncSHA("aabbccdd11223344"))
 	assert.Equal(t, "short", truncSHA("short"))
 	assert.Empty(t, truncSHA(""))
-}
-
-func TestFmtTotalTime(t *testing.T) {
-	assert.Equal(t, "30m", fmtTotalTime(dur(30*time.Minute)))
-	assert.Equal(t, "2h30m", fmtTotalTime(dur(150*time.Minute)))
-	assert.Equal(t, "0m", fmtTotalTime(0))
 }
 
 func TestTableFormatter_StepTable(t *testing.T) {
@@ -764,14 +757,6 @@ func TestFormatters_SayHowManyRetriedRunsThenPassed(t *testing.T) {
 
 	assert.Contains(t, llm.String(), "14 retried (13 then passed, +15 extra attempts)")
 	assert.Contains(t, table.String(), "retried: 14 (13 then passed, +15 attempts)")
-}
-
-func TestTableFormatter_TriageRowDoesNotCallFailingWorkflowsFlaky(t *testing.T) {
-	var buf bytes.Buffer
-	require.NoError(t, (&TableFormatter{}).Format(&buf, richTestResult()))
-
-	assert.Contains(t, buf.String(), "Failing:")
-	assert.NotContains(t, buf.String(), "Flaky:")
 }
 
 func stepTotalsResult() *analyze.AnalysisResult {

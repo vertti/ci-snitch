@@ -36,6 +36,9 @@ func (l LLMFormatter) Format(w io.Writer, result *analyze.AnalysisResult) error 
 
 	g := groupByType(result.Findings, result.Meta.TimeRange[1])
 
+	if result.Overview != nil && len(result.Shortlist) > 0 {
+		writeShortlistMD(w, result.Shortlist, result.Overview.RunnerHoursPerWeek)
+	}
 	llmWritePriorityFindings(w, &g)
 	if len(g.Speedups) > 0 {
 		_, _ = fmt.Fprintln(w)
@@ -76,7 +79,7 @@ func llmWriteCaveats(w io.Writer, diags []diag.Diagnostic) {
 }
 
 func llmWritePriorityFindings(w io.Writer, g *groupedFindings) {
-	_, _ = fmt.Fprint(w, "## Priority Findings\n\n")
+	_, _ = fmt.Fprint(w, "## Regressions and failures\n\n")
 	hasPriority := llmWritePriorityRegressions(w, "REGRESSION", g.Changepoints)
 	hasPriority = llmWritePriorityRegressions(w, "STEP REGRESSION", g.StepRegressions) || hasPriority
 	hasPriority = llmWritePriorityFailures(w, g.Failures) || hasPriority
