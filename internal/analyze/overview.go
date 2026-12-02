@@ -20,6 +20,18 @@ type Overview struct {
 	Other     *OverviewShare `json:"other,omitempty"`
 	Cancelled OverviewShare  `json:"cancelled"`
 	Failed    OverviewShare  `json:"failed"`
+
+	// workflows holds every workflow's time before rows are split or folded,
+	// and until is where the window ends; the shortlist reads both.
+	workflows []workflowHours
+	until     time.Time
+}
+
+// workflowHours is one workflow's runner time, and its time in failed runs.
+type workflowHours struct {
+	id                          int64
+	workflow                    string
+	hoursPerWeek, failedPerWeek float64
 }
 
 // OverviewRow is one workflow, or one job group of a workflow that holds
@@ -68,8 +80,8 @@ func jobGroup(jobName string) string {
 
 // overviewTotals is the job time and the number of runs behind one row.
 type overviewTotals struct {
-	jobTime time.Duration
-	runs    int
+	jobTime, failed time.Duration
+	runs            int
 }
 
 // BuildOverview ranks workflows by job time over every run in all that
@@ -143,6 +155,11 @@ func BuildOverview(successful, all []model.RunDetail, workflowNames map[int64]st
 			Queue: queue,
 		})
 	}
+	o.until = until
+	for _, id := range slices.Sorted(maps.Keys(sums.workflows)) {
+		w := sums.workflows[id]
+		o.workflows = append(o.workflows, workflowHours{id, overviewWorkflowName(workflowNames, id), w.jobTime.Hours() / weeks, w.failed.Hours() / weeks})
+	}
 	if o.Other != nil {
 		s := share(folded)
 		o.Other.RunnerHoursPerWeek, o.Other.PctOfJobTime = s.RunnerHoursPerWeek, s.PctOfJobTime
@@ -196,6 +213,7 @@ func sumJobTime(all []model.RunDetail, inWindow func(*model.WorkflowRun) bool) o
 			sums.cancelled += runTime
 		default:
 			sums.failed += runTime
+			workflow.failed += runTime
 		}
 	}
 	return sums

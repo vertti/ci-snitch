@@ -45,7 +45,7 @@ func TestPushWait_IsTheTimeFromAPushToTheEndOfItsLastRun(t *testing.T) {
 	assert.Equal(t, 3, wait.Pushes)
 	assert.Equal(t, Duration(6*time.Minute), wait.P50)
 	assert.Equal(t, Duration(6*time.Minute+48*time.Second), wait.P90)
-	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 3, PctOfPushes: 100, Lead: Duration(4 * time.Minute)}}, wait.Last)
+	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 3, PctOfPushes: 100, Lead: Duration(4 * time.Minute), workflowID: 1}}, wait.Last)
 }
 
 func TestPushWait_RunsThatStartMoreThanTwoMinutesAfterThePushAreNotPartOfIt(t *testing.T) {
@@ -79,7 +79,7 @@ func TestPushWait_CountsOnlyPushesOffTheDefaultBranchThatRanToTheEnd(t *testing.
 	require.NotNil(t, wait)
 	assert.Equal(t, 1, wait.Pushes)
 	assert.Equal(t, Duration(7*time.Minute), wait.P50)
-	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100}}, wait.Last)
+	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100, workflowID: 1}}, wait.Last)
 }
 
 func TestPushWait_APushWithARunThatNeverGotAJobDoesNotCount(t *testing.T) {
@@ -127,7 +127,7 @@ func TestPushWait_EndsWhenTheLastJobEndsNotWhenTheRunWasLastUpdated(t *testing.T
 
 	require.NotNil(t, wait)
 	assert.Equal(t, Duration(5*time.Minute), wait.P50)
-	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100, Lead: Duration(3 * time.Minute)}}, wait.Last)
+	assert.Equal(t, []PushWaitLast{{Workflow: "CI", Pushes: 1, PctOfPushes: 100, Lead: Duration(3 * time.Minute), workflowID: 1}}, wait.Last)
 }
 
 func TestPushWait_APushThatStartedBeforeTheWindowDoesNotCount(t *testing.T) {
@@ -159,8 +159,8 @@ func TestPushWait_WorkflowsThatShareANameAreCountedApart(t *testing.T) {
 
 	require.NotNil(t, wait)
 	assert.ElementsMatch(t, []PushWaitLast{
-		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(3 * time.Minute)},
-		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(4 * time.Minute)},
+		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(3 * time.Minute), workflowID: 1},
+		{Workflow: "CI", Pushes: 1, PctOfPushes: 50, Lead: Duration(4 * time.Minute), workflowID: 2},
 	}, wait.Last)
 }
 

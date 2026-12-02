@@ -194,6 +194,7 @@ func (s *Service) Run(ctx context.Context, opts *Options) (analyze.AnalysisResul
 	result.Meta.Workflow = opts.Workflow
 	result.Meta.Since = opts.Since
 	result.Overview = analyze.BuildOverview(filtered, allDetails, workflowNames, opts.Since, windowEnd)
+	result.Shortlist = analyze.BuildShortlist(&result)
 	result.Meta.Incomplete = incomplete
 	result.Meta.RetryAt = latestRetryTime(pipelineDiags)
 	result.Diagnostics = append(result.Diagnostics, pipelineDiags...)

@@ -221,6 +221,7 @@ func checkServiceRun(ctx context.Context, svc *app.Service, opts *app.Options) e
 		return fmt.Errorf("overview rows hold %.2f%% of the job time, want 100", pct)
 	}
 	fmt.Printf("Overview: %d rows, %.1f runner hours per week\n", len(res.Overview.Rows), res.Overview.RunnerHoursPerWeek)
+	fmt.Printf("Shortlist: %d rows\n", len(res.Shortlist))
 	if res.PushWait == nil {
 		fmt.Println("Push wait: no pull-request push ran to the end in the window")
 	} else {

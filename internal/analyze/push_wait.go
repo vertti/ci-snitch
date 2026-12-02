@@ -26,7 +26,8 @@ type PushWaitLast struct {
 	Pushes      int     `json:"pushes"`
 	PctOfPushes float64 `json:"pct_of_pushes"`
 	// Lead is the median time it ended after the next workflow of the push.
-	Lead Duration `json:"lead"`
+	Lead       Duration `json:"lead"`
+	workflowID int64
 }
 
 // burstWindow is how long after a commit's first run a run still belongs to
@@ -92,7 +93,8 @@ func pushWait(ac *AnalysisContext) *PushWait {
 	for _, id := range ids {
 		wait.Last = append(wait.Last, PushWaitLast{
 			Workflow: ac.WorkflowName(id), Pushes: last[id], PctOfPushes: float64(last[id]) / float64(len(waits)) * 100,
-			Lead: Duration(stats.Median(leads[id]) * float64(time.Second)),
+			Lead:       Duration(stats.Median(leads[id]) * float64(time.Second)),
+			workflowID: id,
 		})
 	}
 	return wait
