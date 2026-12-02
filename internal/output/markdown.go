@@ -28,6 +28,9 @@ func (m MarkdownFormatter) Format(w io.Writer, result *analyze.AnalysisResult) e
 
 	g := groupByType(result.Findings, result.Meta.TimeRange[1])
 
+	if result.Overview != nil && len(result.Shortlist) > 0 {
+		writeShortlistMD(w, result.Shortlist, result.Overview.RunnerHoursPerWeek)
+	}
 	if result.Overview != nil {
 		writeOverviewMD(w, result.Overview, false)
 	}

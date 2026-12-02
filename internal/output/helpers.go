@@ -382,6 +382,60 @@ func fmtNumber(v float64) string {
 	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
 }
 
+const maxShortlistShown = 5
+
+// shortlistLabel names what a shortlist row costs runner time on.
+func shortlistLabel(r *analyze.ShortlistRow) string {
+	switch r.Kind {
+	case analyze.ShortlistStep:
+		return "step " + r.Step
+	case analyze.ShortlistLastToFinish:
+		return r.Workflow + ", last to finish on pushes"
+	case analyze.ShortlistFailedRuns:
+		return "failed runs of " + r.Workflow
+	case analyze.ShortlistCancelledRuns:
+		return "cancelled runs"
+	case analyze.ShortlistRegression:
+		return jobLabel(r.Workflow, r.Job) + " got slower"
+	}
+	return string(r.Kind)
+}
+
+// shortlistNote is what else a shortlist row says: the waiting it costs, or
+// when its step got slower.
+func shortlistNote(r *analyze.ShortlistRow) string {
+	switch {
+	case r.WaitingHoursPerWeek > 0:
+		return fmt.Sprintf("speeding it up saves up to %s waiting hours per week", fmtNumber(r.WaitingHoursPerWeek))
+	case r.SlowerSince != nil:
+		s := r.SlowerSince
+		note := "slower since " + s.Date.Format("2006-01-02")
+		switch {
+		case s.CommitBranch != "":
+			note += fmt.Sprintf(", first on %s at %s", s.CommitBranch, truncSHA(s.CommitSHA))
+		case s.CommitSHA != "":
+			note += " at " + truncSHA(s.CommitSHA)
+		}
+		return note
+	}
+	return ""
+}
+
+func shortlistShare(r *analyze.ShortlistRow, total float64) string {
+	return fmt.Sprintf("%.0f%%", r.RunnerHoursPerWeek/total*100)
+}
+
+// writeShortlistMD prints the first shortlist rows as a markdown table.
+func writeShortlistMD(w io.Writer, rows []analyze.ShortlistRow, total float64) {
+	_, _ = fmt.Fprint(w, "## Shortlist\n\nWhat costs runner time now. Rows overlap: a step's time is also its workflow's.\n\n")
+	_, _ = fmt.Fprintln(w, "| What | Runner h/week | Share | Note |")
+	_, _ = fmt.Fprintln(w, "|------|---------------|-------|------|")
+	for _, r := range rows[:min(len(rows), maxShortlistShown)] {
+		_, _ = fmt.Fprintf(w, "| %s | %s | %s | %s |\n", escMD(shortlistLabel(&r)), fmtNumber(r.RunnerHoursPerWeek), shortlistShare(&r, total), shortlistNote(&r))
+	}
+	_, _ = fmt.Fprintln(w)
+}
+
 // writeOverviewMD prints the overview as a markdown table, with the queue
 // time of the rows that carry one when withQueue is set.
 func writeOverviewMD(w io.Writer, o *analyze.Overview, withQueue bool) {

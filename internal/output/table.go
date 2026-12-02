@@ -40,8 +40,8 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 
 	g := groupByType(result.Findings, result.Meta.TimeRange[1])
 
-	if len(g.Summaries) > 0 {
-		p.writeTriageHeader(w, g.Summaries, g.Changepoints, g.Failures)
+	if result.Overview != nil && len(result.Shortlist) > 0 {
+		p.writeShortlist(w, result.Shortlist, result.Overview.RunnerHoursPerWeek)
 	}
 	if result.Overview != nil {
 		p.writeOverview(w, result.Overview)
@@ -93,76 +93,33 @@ func (t TableFormatter) Format(w io.Writer, result *analyze.AnalysisResult) erro
 	return out.Err()
 }
 
-func (p *palette) writeTriageHeader(w io.Writer, summaries, changepoints, failures []analyze.Finding) {
-	_, _ = fmt.Fprintf(w, "%s── Triage ──%s\n", p.dim, p.reset)
-	p.writeTriageTopCITime(w, summaries)
-	p.writeTriageRegressions(w, changepoints)
-	p.writeTriageFailing(w, failures)
-	_, _ = fmt.Fprintln(w)
-}
-
-func (p *palette) writeTriageTopCITime(w io.Writer, summaries []analyze.Finding) {
-	_, _ = fmt.Fprintf(w, "  %sTop CI time:%s  ", p.dim, p.reset)
-	count := min(3, len(summaries))
-	for i := range count {
-		d, ok := summaries[i].Detail.(analyze.SummaryDetail)
-		if !ok {
-			continue
-		}
-		if i > 0 {
-			_, _ = fmt.Fprint(w, "  ")
-		}
-		_, _ = fmt.Fprintf(w, "%s%s%s %s(%s)%s", p.bold, d.Workflow, p.reset, p.dim, fmtTotalTime(d.Stats.TotalTime), p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func (p *palette) writeTriageRegressions(w io.Writer, changepoints []analyze.Finding) {
-	var regressions []analyze.ChangePointDetail
-	for _, f := range changepoints {
-		d, ok := f.Detail.(analyze.ChangePointDetail)
-		if ok && isRegressionSlowdown(&d) {
-			regressions = append(regressions, d)
-		}
-	}
-	if len(regressions) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  %sRegressions:%s  ", p.dim, p.reset)
-	shown := min(5, len(regressions))
-	for i := range regressions[:shown] {
-		if i > 0 {
-			_, _ = fmt.Fprint(w, ", ")
-		}
-		_, _ = fmt.Fprintf(w, "%s%s %+.0f%%%s", p.red, regressions[i].JobName, regressions[i].PctChange, p.reset)
-	}
-	if len(regressions) > shown {
-		_, _ = fmt.Fprintf(w, "%s, +%d more%s", p.dim, len(regressions)-shown, p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
-func (p *palette) writeTriageFailing(w io.Writer, failures []analyze.Finding) {
-	if len(failures) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  %sFailing:%s  ", p.dim, p.reset)
-	count := min(3, len(failures))
-	for i := range count {
-		d, ok := failures[i].Detail.(analyze.FailureDetail)
-		if !ok {
-			continue
-		}
-		if i > 0 {
-			_, _ = fmt.Fprint(w, ", ")
-		}
-		_, _ = fmt.Fprintf(w, "%s%s%s %s(%.0f%%)%s", p.red, d.Workflow, p.reset, p.dim, d.FailureRate*100, p.reset)
-	}
-	_, _ = fmt.Fprintln(w)
-}
-
 // writeOverview prints where the job time goes: the largest rows, one line
 // for the rest, and what ran in runs that did not succeed.
+func (p *palette) writeShortlist(w io.Writer, rows []analyze.ShortlistRow, total float64) {
+	_, _ = fmt.Fprintf(w, "%s── Shortlist: what costs runner time now ──%s\n", p.dim, p.reset)
+	rows = rows[:min(len(rows), maxShortlistShown)]
+	table := [][]string{{"", "RUNNER H/WEEK", "SHARE"}}
+	for i := range rows {
+		table = append(table, []string{shortlistLabel(&rows[i]), fmtNumber(rows[i].RunnerHoursPerWeek), shortlistShare(&rows[i], total)})
+	}
+	widths := make([]int, len(table[0]))
+	for _, cells := range table {
+		for i, cell := range cells {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	for r, cells := range table {
+		color, reset, note := "", "", ""
+		if r == 0 {
+			color, reset = p.dim, p.reset
+		} else if n := shortlistNote(&rows[r-1]); n != "" {
+			note = fmt.Sprintf("  %s%s%s", p.dim, n, p.reset)
+		}
+		_, _ = fmt.Fprintf(w, "  %s%-*s  %*s  %*s%s%s\n", color, widths[0], cells[0], widths[1], cells[1], widths[2], cells[2], reset, note)
+	}
+	_, _ = fmt.Fprintln(w)
+}
+
 func (p *palette) writeOverview(w io.Writer, o *analyze.Overview) {
 	_, _ = fmt.Fprintf(w, "%s── Where the time goes: %s runner hours per week ──%s\n", p.dim, fmtNumber(o.RunnerHoursPerWeek), p.reset)
 	rows, rest := overviewShown(o)

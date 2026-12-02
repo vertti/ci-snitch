@@ -1,7 +1,3 @@
-── Triage ──
-  Top CI time:  CI (4h10m)
-  Failing:  CI (15%)
-
 ── Where the time goes: 0.9 runner hours per week ──
               RUNS/WEEK  TYPICAL  SLOW  RUNNER H/WEEK  SHARE
   CI / build       11.3       3m    4m            0.6    62%
