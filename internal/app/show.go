@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
+	"github.com/vertti/ci-snitch/internal/diag"
 	"github.com/vertti/ci-snitch/internal/model"
 )
 
@@ -50,21 +51,26 @@ func (s *Service) Show(ctx context.Context, opts *Options, name string) (analyze
 	if err != nil {
 		return nil, err
 	}
-	branch, branchDiags, err := s.defaultBranch(ctx)
-	if err != nil {
-		return nil, err
+	for _, wf := range []*model.Workflow{shown, only} {
+		if wf != nil {
+			if err := fetched(&sc, wf.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
-	sc.diags = append(sc.diags, branchDiags...)
 	names := make(map[int64]string, len(workflows))
 	for _, wf := range workflows {
 		names[wf.ID] = wf.Name
 	}
-	pw := analyze.PushWaitOf(prepareLead(sc.lead, opts).AllDetails, sc.all, opts.Since, branch, names)
+	pw, unavailable, err := s.pushWait(ctx, opts, &sc, names, windowEnd)
+	if err != nil {
+		return nil, err
+	}
 
 	var v analyze.View
 	if shown != nil {
-		v = s.workflowView(opts, *shown, windowEnd, &sc, pw)
-	} else if v, err = s.targetView(opts, only, name, windowEnd, &sc, names, pw); err != nil {
+		v = s.workflowView(opts, *shown, windowEnd, &sc, pw, unavailable)
+	} else if v, err = s.targetView(opts, only, name, windowEnd, &sc, names, pw, unavailable); err != nil {
 		if errors.Is(err, errNoTarget) {
 			if only != nil {
 				return nil, fmt.Errorf("no job or step of %q matches %q", only.Name, name)
@@ -79,8 +85,50 @@ func (s *Service) Show(ctx context.Context, opts *Options, name string) (analyze
 	return v, nil
 }
 
-func (s *Service) workflowView(opts *Options, wf model.Workflow, windowEnd time.Time, sc *scan, pw *analyze.PushWait) analyze.View {
+// pushWait measures the window's pull-request pushes over every workflow.
+// When it cannot, it says why, and the waiting a cut saves is not known.
+func (s *Service) pushWait(ctx context.Context, opts *Options, sc *scan, names map[int64]string, windowEnd time.Time) (*analyze.PushWait, string, error) {
+	branch, err := s.Client.DefaultBranch(ctx)
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	if err != nil {
+		sc.diags = append(sc.diags, diag.Errorf(diag.KindNetwork, "global", err,
+			"could not read the default branch, so what a cut saves in waiting is not known: %v", err))
+		return nil, "the default branch could not be read, so pull-request pushes are not known", nil
+	}
+	if len(sc.incomplete) > 0 {
+		missing := make([]string, len(sc.incomplete))
+		for i, w := range sc.incomplete {
+			missing[i] = w.Workflow
+		}
+		verb := "is"
+		if len(missing) > 1 {
+			verb = "are"
+		}
+		return nil, fmt.Sprintf("%s %s missing run details, so which workflow ended a push last is not known", strings.Join(missing, ", "), verb), nil
+	}
+	pw := analyze.PushWaitOf(prepareLead(sc.lead, opts).AllDetails, createdBefore(sc.all, windowEnd), opts.Since, branch, names)
+	if pw == nil {
+		pw = &analyze.PushWait{}
+	}
+	return pw, "", nil
+}
+
+// fetched is an error when none of the listed runs of the workflow could be
+// fetched: a view of it would be empty.
+func fetched(sc *scan, workflowID int64) error {
+	for _, w := range sc.incomplete {
+		if w.WorkflowID == workflowID && w.Hydrated == 0 {
+			return nothingHydratedError(w.Listed, sc.diags)
+		}
+	}
+	return nil
+}
+
+func (s *Service) workflowView(opts *Options, wf model.Workflow, windowEnd time.Time, sc *scan, pw *analyze.PushWait, unavailable string) analyze.View {
 	v := analyze.BuildWorkflowView(wf, ofWorkflow(sc.filtered, wf.ID), ofWorkflow(sc.all, wf.ID), opts.Since, windowEnd, pw)
+	v.WaitingUnavailable = unavailable
 	v.Meta = showMeta(opts, []int64{wf.ID}, wf.Name, windowEnd, weekRuns(v.Weeks), sc)
 	v.Diagnostics = sc.diags
 	return v
@@ -88,7 +136,7 @@ func (s *Service) workflowView(opts *Options, wf model.Workflow, windowEnd time.
 
 // targetView describes the job or step name stands for, among the runs of
 // only when it is set.
-func (s *Service) targetView(opts *Options, only *model.Workflow, name string, windowEnd time.Time, sc *scan, names map[int64]string, pw *analyze.PushWait) (analyze.View, error) {
+func (s *Service) targetView(opts *Options, only *model.Workflow, name string, windowEnd time.Time, sc *scan, names map[int64]string, pw *analyze.PushWait, unavailable string) (analyze.View, error) {
 	successful, all := sc.filtered, sc.all
 	if only != nil {
 		successful, all = ofWorkflow(successful, only.ID), ofWorkflow(all, only.ID)
@@ -99,12 +147,14 @@ func (s *Service) targetView(opts *Options, only *model.Workflow, name string, w
 	}
 	if t.step != "" {
 		v := analyze.BuildStepView(t.step, names, successful, all, opts.Since, windowEnd, pw)
+		v.WaitingUnavailable = unavailable
 		v.Meta = showMeta(opts, v.WorkflowIDs(), "", windowEnd, []int{v.Runs}, sc)
 		v.Diagnostics = sc.diags
 		return v, nil
 	}
 	wf := model.Workflow{ID: t.workflowID, Name: names[t.workflowID]}
 	v := analyze.BuildJobView(wf, t.job, successful, all, opts.Since, windowEnd, pw)
+	v.WaitingUnavailable = unavailable
 	v.Meta = showMeta(opts, []int64{wf.ID}, wf.Name, windowEnd, weekRuns(v.Weeks), sc)
 	v.Diagnostics = sc.diags
 	return v, nil

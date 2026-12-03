@@ -39,9 +39,9 @@ func showTestView() *analyze.WorkflowView {
 			{Start: since.AddDate(0, 0, 7), End: since.AddDate(0, 0, 10), Runs: 33, Typical: m(16), Slow: m(20), RunnerHours: 14},
 		},
 		WhatIf: []analyze.WhatIf{
-			{CutPct: 15, RunnerHoursPerWeek: 4.5, WaitingHoursPerWeek: 1.2},
-			{CutPct: 30, RunnerHoursPerWeek: 9, WaitingHoursPerWeek: 1.6},
-			{CutPct: 50, RunnerHoursPerWeek: 15, WaitingHoursPerWeek: 1.6},
+			{CutPct: 15, RunnerHoursPerWeek: 4.5, WaitingHoursPerWeek: new(1.2)},
+			{CutPct: 30, RunnerHoursPerWeek: 9, WaitingHoursPerWeek: new(1.6)},
+			{CutPct: 50, RunnerHoursPerWeek: 15, WaitingHoursPerWeek: new(1.6)},
 		},
 		Meta: analyze.ResultMeta{
 			Repo: "example-org/example-repo", TotalRuns: 105, TimeRange: [2]time.Time{since, since.AddDate(0, 0, 10)},
@@ -175,4 +175,13 @@ func TestGolden_ShowStepMarkdown(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, FormatView(&buf, showTestStepView(), "markdown"))
 	checkGolden(t, "show_step_markdown.golden", buf.Bytes())
+}
+
+func TestWhatIfRows_UnknownWaitingIsAQuestionMarkWithItsReason(t *testing.T) {
+	var buf bytes.Buffer
+	pal := plainPalette()
+	pal.writeWhatIf(&buf, []analyze.WhatIf{{CutPct: 15, RunnerHoursPerWeek: 1}}, "the default branch could not be read")
+
+	assert.Contains(t, buf.String(), "  15%              1                        ?")
+	assert.Contains(t, buf.String(), "Waiting is not known: the default branch could not be read.")
 }

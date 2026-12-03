@@ -26,4 +26,4 @@ CI  .github/workflows/ci.yml, 105 runs from 2026-03-01 to 2026-03-11
   15%            4.5                      1.2
   30%              9                      1.6
   50%             15                      1.6
-  Runner hours scale with the cut. Waiting counts only the pull-request pushes its workflow ends last, up to the lead over the next workflow to end.
+  Runner hours scale with the cut. Waiting counts only the pull-request pushes whose last run it ran in, up to that run's lead over the next workflow to end.

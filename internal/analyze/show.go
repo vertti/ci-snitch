@@ -24,12 +24,14 @@ type WorkflowView struct {
 	Path     string `json:"path"`
 	// Jobs is the workflow's own overview: it holds all of its job time, so
 	// its rows are job groups.
-	Jobs        *Overview         `json:"jobs"`
-	TypicalRun  *Waterfall        `json:"typical_run,omitempty"`
-	Weeks       []WeekRow         `json:"weeks"`
-	WhatIf      []WhatIf          `json:"what_if"`
-	Meta        ResultMeta        `json:"meta"`
-	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+	Jobs       *Overview  `json:"jobs"`
+	TypicalRun *Waterfall `json:"typical_run,omitempty"`
+	Weeks      []WeekRow  `json:"weeks"`
+	WhatIf     []WhatIf   `json:"what_if"`
+	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
+	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
+	Meta               ResultMeta        `json:"meta"`
+	Diagnostics        []diag.Diagnostic `json:"diagnostics"`
 }
 
 // Waterfall is one run with each job's start measured from the run's.
@@ -84,7 +86,7 @@ func BuildWorkflowView(wf model.Workflow, successful, all []model.RunDetail, sin
 	if v.TypicalRun != nil {
 		typicalIn[wf.ID] = time.Duration(v.TypicalRun.WallClock)
 	}
-	v.WhatIf = whatIf(runnerHours, typicalIn, pw, weeksIn(since, until))
+	v.WhatIf = whatIf(runnerHours, typicalIn, nil, pw, weeksIn(since, until))
 	return v
 }
 
@@ -151,13 +153,15 @@ type JobView struct {
 	Kind     string `json:"kind"`
 	Workflow string `json:"workflow"`
 	// Job is the job's name without matrix values.
-	Job         string            `json:"job"`
-	Shards      []ShardRow        `json:"shards"`
-	Steps       []StepRow         `json:"steps"`
-	Weeks       []WeekRow         `json:"weeks"`
-	WhatIf      []WhatIf          `json:"what_if"`
-	Meta        ResultMeta        `json:"meta"`
-	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+	Job    string     `json:"job"`
+	Shards []ShardRow `json:"shards"`
+	Steps  []StepRow  `json:"steps"`
+	Weeks  []WeekRow  `json:"weeks"`
+	WhatIf []WhatIf   `json:"what_if"`
+	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
+	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
+	Meta               ResultMeta        `json:"meta"`
+	Diagnostics        []diag.Diagnostic `json:"diagnostics"`
 }
 
 // Diags implements View.
@@ -269,7 +273,17 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 		v.Weeks = append(v.Weeks, jobWeekRow(job, successful, all, start, end, wf.ID))
 	}
 	window := jobWeekRow(job, successful, all, since, until, wf.ID)
-	v.WhatIf = whatIf(window.RunnerHours/weeks, map[int64]time.Duration{wf.ID: time.Duration(window.Typical)}, pw, weeks)
+	ran := make(map[int64]bool)
+	for i := range all {
+		d := &all[i]
+		for k := range d.Jobs {
+			if j := &d.Jobs[k]; started(j) && JobBase(j.Name) == job {
+				ran[d.Run.ID] = true
+			}
+		}
+	}
+	v.WhatIf = whatIf(window.RunnerHours/weeks, map[int64]time.Duration{wf.ID: time.Duration(window.Typical)},
+		func(run int64) bool { return ran[run] }, pw, weeks)
 	return v
 }
 

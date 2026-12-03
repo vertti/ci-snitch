@@ -35,7 +35,7 @@ lint        30s    1m   ███
 
 ## What a cut would save
 
-Runner hours scale with the cut. Waiting counts only the pull-request pushes its workflow ends last, up to the lead over the next workflow to end.
+Runner hours scale with the cut. Waiting counts only the pull-request pushes whose last run it ran in, up to that run's lead over the next workflow to end.
 
 | Cut | Runner h/week | Waiting h/week, at most |
 | --- | ------------- | ----------------------- |

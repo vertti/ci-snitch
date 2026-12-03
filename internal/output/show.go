@@ -96,7 +96,7 @@ func writeWorkflowTable(w io.Writer, v *analyze.WorkflowView, p *palette) {
 	}
 	_, _ = fmt.Fprintf(w, "%s── Weekly ──%s\n", p.dim, p.reset)
 	p.writeRows(w, weekRows(v.Weeks))
-	p.writeWhatIf(w, v.WhatIf)
+	p.writeWhatIf(w, v.WhatIf, v.WaitingUnavailable)
 }
 
 func writeWorkflowMD(w io.Writer, v *analyze.WorkflowView) {
@@ -116,7 +116,7 @@ func writeWorkflowMD(w io.Writer, v *analyze.WorkflowView) {
 	}
 	_, _ = fmt.Fprint(w, "## Weekly\n\n")
 	writeRowsMD(w, weekRows(v.Weeks))
-	writeWhatIfMD(w, v.WhatIf)
+	writeWhatIfMD(w, v.WhatIf, v.WaitingUnavailable)
 }
 
 func writeJobTable(w io.Writer, v *analyze.JobView, p *palette) {
@@ -136,7 +136,7 @@ func writeJobTable(w io.Writer, v *analyze.JobView, p *palette) {
 	}
 	_, _ = fmt.Fprintf(w, "%s── Weekly ──%s\n", p.dim, p.reset)
 	p.writeRows(w, weekRows(v.Weeks))
-	p.writeWhatIf(w, v.WhatIf)
+	p.writeWhatIf(w, v.WhatIf, v.WaitingUnavailable)
 }
 
 func writeJobMD(w io.Writer, v *analyze.JobView) {
@@ -156,7 +156,7 @@ func writeJobMD(w io.Writer, v *analyze.JobView) {
 	}
 	_, _ = fmt.Fprint(w, "## Weekly\n\n")
 	writeRowsMD(w, weekRows(v.Weeks))
-	writeWhatIfMD(w, v.WhatIf)
+	writeWhatIfMD(w, v.WhatIf, v.WaitingUnavailable)
 }
 
 func writeStepTable(w io.Writer, v *analyze.StepView, p *palette) {
@@ -166,7 +166,7 @@ func writeStepTable(w io.Writer, v *analyze.StepView, p *palette) {
 	_, _ = fmt.Fprintf(w, "%s%s%s  %s%s%s\n\n", p.bold, v.Step, p.reset, p.dim, viewScope(stepSubject("step", v), &v.Meta), p.reset)
 	_, _ = fmt.Fprintf(w, "%s── Jobs it runs in, timed in successful runs ──%s\n", p.dim, p.reset)
 	p.writeRows(w, stepJobRows(v))
-	p.writeWhatIf(w, v.WhatIf)
+	p.writeWhatIf(w, v.WhatIf, v.WaitingUnavailable)
 }
 
 func writeStepMD(w io.Writer, v *analyze.StepView) {
@@ -176,7 +176,7 @@ func writeStepMD(w io.Writer, v *analyze.StepView) {
 	}
 	_, _ = fmt.Fprint(w, "## Jobs it runs in\n\nTimed in successful runs.\n\n")
 	writeRowsMD(w, stepJobRows(v))
-	writeWhatIfMD(w, v.WhatIf)
+	writeWhatIfMD(w, v.WhatIf, v.WaitingUnavailable)
 }
 
 func stepSubject(noun string, v *analyze.StepView) string {
@@ -198,29 +198,42 @@ func stepJobRows(v *analyze.StepView) [][]string {
 	return rows
 }
 
-const whatIfNote = "Runner hours scale with the cut. Waiting counts only the pull-request pushes its workflow ends last, up to the lead over the next workflow to end."
+const whatIfNote = "Runner hours scale with the cut. Waiting counts only the pull-request pushes whose last run it ran in, up to that run's lead over the next workflow to end."
 
-func (p *palette) writeWhatIf(w io.Writer, rows []analyze.WhatIf) {
+func (p *palette) writeWhatIf(w io.Writer, rows []analyze.WhatIf, unavailable string) {
 	if len(rows) == 0 {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "\n%s── What a cut would save ──%s\n", p.dim, p.reset)
 	p.writeRows(w, whatIfRows(rows))
-	_, _ = fmt.Fprintf(w, "  %s%s%s\n", p.dim, whatIfNote, p.reset)
+	_, _ = fmt.Fprintf(w, "  %s%s%s\n", p.dim, whatIfNoteFor(unavailable), p.reset)
 }
 
-func writeWhatIfMD(w io.Writer, rows []analyze.WhatIf) {
+func writeWhatIfMD(w io.Writer, rows []analyze.WhatIf, unavailable string) {
 	if len(rows) == 0 {
 		return
 	}
-	_, _ = fmt.Fprint(w, "\n## What a cut would save\n\n"+whatIfNote+"\n\n")
+	_, _ = fmt.Fprint(w, "\n## What a cut would save\n\n"+whatIfNoteFor(unavailable)+"\n\n")
 	writeRowsMD(w, whatIfRows(rows))
+}
+
+// whatIfNoteFor explains the what-if rows, and why waiting is unknown when
+// it is.
+func whatIfNoteFor(unavailable string) string {
+	if unavailable == "" {
+		return whatIfNote
+	}
+	return "Runner hours scale with the cut. Waiting is not known: " + unavailable + "."
 }
 
 func whatIfRows(rows []analyze.WhatIf) [][]string {
 	out := [][]string{{"Cut", "Runner h/week", "Waiting h/week, at most"}}
 	for _, r := range rows {
-		out = append(out, []string{fmt.Sprintf("%d%%", r.CutPct), fmtNumber(r.RunnerHoursPerWeek), fmtNumber(r.WaitingHoursPerWeek)})
+		waiting := "?"
+		if r.WaitingHoursPerWeek != nil {
+			waiting = fmtNumber(*r.WaitingHoursPerWeek)
+		}
+		out = append(out, []string{fmt.Sprintf("%d%%", r.CutPct), fmtNumber(r.RunnerHoursPerWeek), waiting})
 	}
 	return out
 }

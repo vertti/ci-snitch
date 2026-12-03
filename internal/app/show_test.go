@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
+	"github.com/vertti/ci-snitch/internal/diag"
 	"github.com/vertti/ci-snitch/internal/model"
 	"github.com/vertti/ci-snitch/internal/output"
 )
@@ -262,9 +264,71 @@ func TestShow_AWorkflowsWhatIfSavesWaitingOnThePushesItEndsLast(t *testing.T) {
 
 	dv, ok := docs.(*analyze.WorkflowView)
 	require.True(t, ok)
-	assert.InDelta(t, 1/weeks*57.5/3600, dv.WhatIf[2].WaitingHoursPerWeek, 1e-9,
+	assert.InDelta(t, 1/weeks*57.5/3600, *dv.WhatIf[2].WaitingHoursPerWeek, 1e-9,
 		"Docs ends a minute after CI; half its 1m55s run is under that lead")
 	cv, ok := ci.(*analyze.WorkflowView)
 	require.True(t, ok)
-	assert.Zero(t, cv.WhatIf[2].WaitingHoursPerWeek, "CI never ends a push last")
+	assert.Zero(t, *cv.WhatIf[2].WaitingHoursPerWeek, "CI never ends a push last")
+}
+
+// onePush is twoWorkflowsWithABuild's runs as one pull-request push that
+// Docs ends a minute after CI, in a window of 25 hours.
+func onePush() (*fakeFetcher, *Options) {
+	f := twoWorkflowsWithABuild()
+	f.defaultBranch = "main"
+	for i := range f.details {
+		run := &f.details[i].Run
+		run.Event, run.HeadBranch = "pull_request", "feature"
+	}
+	f.runs = map[int64][]model.WorkflowRun{1: {f.details[0].Run}, 2: {f.details[1].Run}}
+	return f, &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour), Now: testBase.Add(time.Hour)}
+}
+
+func showWorkflow(t *testing.T, f *fakeFetcher, opts *Options, name string) *analyze.WorkflowView {
+	t.Helper()
+	v, err := (&Service{Client: f, Prog: output.NewProgressQuiet()}).Show(context.Background(), opts, name)
+	require.NoError(t, err)
+	wv, ok := v.(*analyze.WorkflowView)
+	require.True(t, ok)
+	return wv
+}
+
+func TestShow_WaitingIsUnknownWhenAnotherWorkflowIsMissingRuns(t *testing.T) {
+	f, opts := onePush()
+	f.details = f.details[:1]
+
+	v := showWorkflow(t, f, opts, "CI")
+
+	assert.Nil(t, v.WhatIf[2].WaitingHoursPerWeek)
+	assert.Equal(t, "Docs is missing run details, so which workflow ended a push last is not known", v.WaitingUnavailable)
+	assert.Empty(t, v.Meta.Incomplete, "CI's own runs are all here")
+}
+
+func TestShow_WaitingIsUnknownWithoutTheDefaultBranch(t *testing.T) {
+	f, opts := onePush()
+	f.defaultBranchErr = errors.New("repository request failed")
+
+	v := showWorkflow(t, f, opts, "Docs")
+
+	assert.Nil(t, v.WhatIf[2].WaitingHoursPerWeek)
+	assert.Equal(t, "the default branch could not be read, so pull-request pushes are not known", v.WaitingUnavailable)
+	assertHasDiagnostic(t, v.Diagnostics, diag.KindNetwork, "what a cut saves in waiting is not known")
+}
+
+func TestShow_APushCreatedAfterTheWindowSavesNoWaiting(t *testing.T) {
+	f, opts := onePush()
+	opts.Now = testBase.Add(90 * time.Second)
+
+	v := showWorkflow(t, f, opts, "Docs")
+
+	assert.Zero(t, *v.WhatIf[2].WaitingHoursPerWeek, "Docs' run of the push was created at the window's end")
+}
+
+func TestShow_AWorkflowNoneOfWhoseRunsCouldBeFetchedIsAnError(t *testing.T) {
+	f, opts := onePush()
+	f.details = f.details[1:]
+
+	_, err := (&Service{Client: f, Prog: output.NewProgressQuiet()}).Show(context.Background(), opts, "CI")
+
+	require.EqualError(t, err, "none of the 1 listed runs could be fetched")
 }

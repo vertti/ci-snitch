@@ -15,12 +15,14 @@ type StepView struct {
 	Kind string `json:"kind"`
 	Step string `json:"step"`
 	// Runs counts the runs the step executed in; a job row counts executions.
-	Runs        int               `json:"runs"`
-	Jobs        []StepJobRow      `json:"jobs"`
-	Total       StepJobRow        `json:"total"`
-	WhatIf      []WhatIf          `json:"what_if"`
-	Meta        ResultMeta        `json:"meta"`
-	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+	Runs   int          `json:"runs"`
+	Jobs   []StepJobRow `json:"jobs"`
+	Total  StepJobRow   `json:"total"`
+	WhatIf []WhatIf     `json:"what_if"`
+	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
+	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
+	Meta               ResultMeta        `json:"meta"`
+	Diagnostics        []diag.Diagnostic `json:"diagnostics"`
 }
 
 // Diags implements View.
@@ -101,7 +103,7 @@ func BuildStepView(step string, workflowNames map[int64]string, successful, all 
 	for _, row := range v.Jobs {
 		typicalIn[row.WorkflowID] = max(typicalIn[row.WorkflowID], time.Duration(row.Typical))
 	}
-	v.WhatIf = whatIf(v.Total.RunnerHoursPerWeek, typicalIn, pw, weeks)
+	v.WhatIf = whatIf(v.Total.RunnerHoursPerWeek, typicalIn, func(run int64) bool { return runs[run] }, pw, weeks)
 	return v
 }
 
