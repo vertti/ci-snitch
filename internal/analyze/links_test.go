@@ -69,3 +69,25 @@ func TestBuildStepView_LinksExecutionsWithTheirJob(t *testing.T) {
 	require.Len(t, v.Links, 1)
 	assert.Equal(t, int64(70), v.Links[0].JobID)
 }
+
+func TestRunLinks_ADestinationIsLinkedOnce(t *testing.T) {
+	var oneJob, twoRuns []runSample
+	for i := 1; i <= 21; i++ {
+		oneJob = append(oneJob, runSample{took: time.Duration(i) * time.Second, run: 1, job: 101})
+	}
+	for i := 1; i <= 20; i++ {
+		twoRuns = append(twoRuns, runSample{took: time.Duration(i) * time.Second, run: 1, job: 100})
+	}
+	twoRuns = append(twoRuns, runSample{took: 21 * time.Second, run: 2, job: 200}, runSample{took: 22 * time.Second, run: 2, job: 200})
+
+	assert.Equal(t, []string{"typical"}, labels(runLinks(oneJob)))
+	assert.Equal(t, []string{"typical", "slowest"}, labels(runLinks(twoRuns)))
+}
+
+func labels(links []RunLink) []string {
+	var out []string
+	for _, l := range links {
+		out = append(out, l.Label)
+	}
+	return out
+}
