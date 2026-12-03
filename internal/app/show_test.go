@@ -332,3 +332,14 @@ func TestShow_AWorkflowNoneOfWhoseRunsCouldBeFetchedIsAnError(t *testing.T) {
 
 	require.EqualError(t, err, "none of the 1 listed runs could be fetched")
 }
+
+func TestShow_AWorkflowWhoseRunCameBackTruncatedIsShownAsPartial(t *testing.T) {
+	f, opts := onePush()
+	f.details[0].Truncated = true
+
+	v := showWorkflow(t, f, opts, "CI")
+
+	assert.Equal(t, 1, v.Meta.TotalRuns)
+	require.Len(t, v.Meta.Incomplete, 1)
+	assert.Nil(t, v.WhatIf[2].WaitingHoursPerWeek)
+}

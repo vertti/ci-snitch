@@ -116,10 +116,10 @@ func (s *Service) pushWait(ctx context.Context, opts *Options, sc *scan, names m
 }
 
 // fetched is an error when none of the listed runs of the workflow could be
-// fetched: a view of it would be empty.
+// fetched, in full or in part: a view of it would be empty.
 func fetched(sc *scan, workflowID int64) error {
 	for _, w := range sc.incomplete {
-		if w.WorkflowID == workflowID && w.Hydrated == 0 {
+		if w.WorkflowID == workflowID && len(ofWorkflow(sc.all, workflowID)) == 0 {
 			return nothingHydratedError(w.Listed, sc.diags)
 		}
 	}
