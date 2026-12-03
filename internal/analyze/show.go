@@ -388,7 +388,7 @@ func jobSamples(job string, successful []model.RunDetail, since, until time.Time
 		}
 		var lastJob *model.Job
 		for _, j := range jobs {
-			if timed(j) && (lastJob == nil || j.CompletedAt.After(lastJob.CompletedAt)) {
+			if timed(j) && (lastJob == nil || cmp.Or(j.CompletedAt.Compare(lastJob.CompletedAt), cmp.Compare(j.ID, lastJob.ID)) > 0) {
 				lastJob = j
 			}
 		}

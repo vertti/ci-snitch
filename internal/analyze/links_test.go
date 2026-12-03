@@ -91,3 +91,17 @@ func labels(links []RunLink) []string {
 	}
 	return out
 }
+
+func TestBuildJobView_ShardsThatEndTogetherLinkTheSameOneInAnyOrder(t *testing.T) {
+	rd := overviewRun(1, "success", 0, overviewJob{"build (a)", 0, 10 * time.Minute}, overviewJob{"build (b)", 0, 10 * time.Minute})
+	rd.Run.ID, rd.Jobs[0].ID, rd.Jobs[1].ID = 1, 101, 102
+	reversed := rd
+	reversed.Jobs = []model.Job{rd.Jobs[1], rd.Jobs[0]}
+
+	for _, d := range []model.RunDetail{rd, reversed} {
+		details := []model.RunDetail{d}
+		v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd, nil)
+		require.Len(t, v.Links, 1)
+		assert.Equal(t, int64(102), v.Links[0].JobID)
+	}
+}
