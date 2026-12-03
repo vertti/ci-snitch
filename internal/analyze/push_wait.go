@@ -18,6 +18,22 @@ type PushWait struct {
 	P90    Duration `json:"p90"`
 	// Last lists the workflows that ended last, the most frequent first.
 	Last []PushWaitLast `json:"last"`
+
+	pushes []lastPush
+}
+
+// lastPush is a push as the workflow that ended it last ran it: when each
+// of that workflow's runs ended, and when the next workflow to end did; zero
+// for a push of one workflow.
+type lastPush struct {
+	workflowID int64
+	runs       []runEnd
+	next       time.Time
+}
+
+type runEnd struct {
+	run int64
+	at  time.Time
 }
 
 // PushWaitLast is a workflow that was the last to end on some pushes.
@@ -66,6 +82,7 @@ func pushWait(ac *AnalysisContext) *PushWait {
 	var waits []float64
 	last := make(map[int64]int)
 	leads := make(map[int64][]float64)
+	var lastPushes []lastPush
 	for _, key := range order {
 		ends, pushed, ok := firstBurst(runsOf[key])
 		if !ok || pushed.Before(ac.Lead.Since) {
@@ -73,18 +90,21 @@ func pushWait(ac *AnalysisContext) *PushWait {
 		}
 		waits = append(waits, ends[0].at.Sub(pushed).Seconds())
 		last[ends[0].workflow]++
+		push := lastPush{workflowID: ends[0].workflow, runs: ends[0].runs}
 		if len(ends) > 1 {
+			push.next = ends[1].at
 			leads[ends[0].workflow] = append(leads[ends[0].workflow], ends[0].at.Sub(ends[1].at).Seconds())
 		}
+		lastPushes = append(lastPushes, push)
 	}
 	if len(waits) == 0 {
 		return nil
 	}
 
 	wait := &PushWait{
-		Pushes: len(waits),
-		P50:    Duration(stats.Percentile(waits, 50) * float64(time.Second)),
-		P90:    Duration(stats.Percentile(waits, 90) * float64(time.Second)),
+		Pushes: len(waits), pushes: lastPushes,
+		P50: Duration(stats.Percentile(waits, 50) * float64(time.Second)),
+		P90: Duration(stats.Percentile(waits, 90) * float64(time.Second)),
 	}
 	ids := slices.Sorted(maps.Keys(last))
 	slices.SortStableFunc(ids, func(a, b int64) int {
@@ -115,6 +135,7 @@ func startsAPush(run *model.WorkflowRun, defaultBranch string) bool {
 type workflowEnd struct {
 	workflow int64
 	at       time.Time
+	runs     []runEnd
 }
 
 // firstBurst returns when each workflow of a commit's push ended, the last
@@ -123,6 +144,7 @@ type workflowEnd struct {
 func firstBurst(runs []*model.RunDetail) (ends []workflowEnd, pushed time.Time, ok bool) {
 	pushed = slices.MinFunc(runs, func(a, b *model.RunDetail) int { return a.Run.CreatedAt.Compare(b.Run.CreatedAt) }).Run.CreatedAt
 	endOf := make(map[int64]time.Time)
+	runsOf := make(map[int64][]runEnd)
 	for _, d := range runs {
 		run := &d.Run
 		if run.CreatedAt.Sub(pushed) > burstWindow {
@@ -138,9 +160,10 @@ func firstBurst(runs []*model.RunDetail) (ends []workflowEnd, pushed time.Time, 
 		if end.After(endOf[run.WorkflowID]) {
 			endOf[run.WorkflowID] = end
 		}
+		runsOf[run.WorkflowID] = append(runsOf[run.WorkflowID], runEnd{run.ID, end})
 	}
 	for id, at := range endOf {
-		ends = append(ends, workflowEnd{id, at})
+		ends = append(ends, workflowEnd{id, at, runsOf[id]})
 	}
 	if len(ends) == 0 {
 		return nil, pushed, false

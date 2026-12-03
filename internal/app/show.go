@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"github.com/vertti/ci-snitch/internal/analyze"
+	"github.com/vertti/ci-snitch/internal/diag"
 	"github.com/vertti/ci-snitch/internal/model"
 )
 
-// Show describes the workflow or job name stands for, from the runs of the
-// window without the runs before it. A name is a workflow's when one
-// matches it; otherwise it is looked for among the jobs, of every workflow
-// or of opts.Workflow alone.
+// Show describes the workflow, job or step name stands for. It fetches
+// every workflow, with the runs before the window, as a scan does: what a
+// cut saves in waiting depends on which workflow ends a push last. A name is
+// a workflow's when one matches it; otherwise it is looked for among the
+// jobs and steps, of every workflow or of opts.Workflow alone.
 func (s *Service) Show(ctx context.Context, opts *Options, name string) (analyze.View, error) {
 	defer s.Prog.Done()
 	windowEnd := cmp.Or(opts.Now, time.Now())
@@ -28,53 +30,54 @@ func (s *Service) Show(ctx context.Context, opts *Options, name string) (analyze
 		return nil, err
 	}
 
-	targets := workflows
+	var only, shown *model.Workflow
 	if opts.Workflow != "" {
 		wf, err := resolveWorkflow(workflows, opts.Workflow)
 		if err != nil {
 			return nil, err
 		}
-		targets = []model.Workflow{wf}
+		only = &wf
 	} else {
 		wf, found, err := matchWorkflow(workflows, name)
 		if err != nil {
 			return nil, err
 		}
 		if found {
-			return s.showWorkflow(ctx, opts, wf, windowEnd)
+			shown = &wf
 		}
 	}
 
-	sc, err := s.scan(ctx, targets, opts, false)
+	sc, err := s.scan(ctx, workflows, opts, true)
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[int64]string, len(targets))
-	for _, wf := range targets {
+	for _, wf := range []*model.Workflow{shown, only} {
+		if wf != nil {
+			if err := fetched(&sc, wf.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	names := make(map[int64]string, len(workflows))
+	for _, wf := range workflows {
 		names[wf.ID] = wf.Name
 	}
-	t, err := resolveTarget(createdBefore(sc.all, windowEnd), names, name)
-	if errors.Is(err, errNoTarget) {
-		if opts.Workflow != "" {
-			return nil, fmt.Errorf("no job or step of %q matches %q", targets[0].Name, name)
-		}
-		return nil, fmt.Errorf("no workflow, job or step matches %q; workflows: %s", name, workflowNames(workflows))
-	}
+	pw, unavailable, err := s.pushWait(ctx, opts, &sc, names, windowEnd)
 	if err != nil {
 		return nil, err
 	}
+
 	var v analyze.View
-	if t.step != "" {
-		sv := analyze.BuildStepView(t.step, names, sc.filtered, sc.all, opts.Since, windowEnd)
-		sv.Meta = showMeta(opts, sv.WorkflowIDs(), "", windowEnd, []int{sv.Runs}, &sc)
-		sv.Diagnostics = sc.diags
-		v = sv
-	} else {
-		wf := model.Workflow{ID: t.workflowID, Name: names[t.workflowID]}
-		jv := analyze.BuildJobView(wf, t.job, sc.filtered, sc.all, opts.Since, windowEnd)
-		jv.Meta = showMeta(opts, []int64{wf.ID}, wf.Name, windowEnd, weekRuns(jv.Weeks), &sc)
-		jv.Diagnostics = sc.diags
-		v = jv
+	if shown != nil {
+		v = s.workflowView(opts, *shown, windowEnd, &sc, pw, unavailable)
+	} else if v, err = s.targetView(opts, only, name, windowEnd, &sc, names, pw, unavailable); err != nil {
+		if errors.Is(err, errNoTarget) {
+			if only != nil {
+				return nil, fmt.Errorf("no job or step of %q matches %q", only.Name, name)
+			}
+			return nil, fmt.Errorf("no workflow, job or step matches %q; workflows: %s", name, workflowNames(workflows))
+		}
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -82,18 +85,89 @@ func (s *Service) Show(ctx context.Context, opts *Options, name string) (analyze
 	return v, nil
 }
 
-func (s *Service) showWorkflow(ctx context.Context, opts *Options, wf model.Workflow, windowEnd time.Time) (analyze.View, error) {
-	sc, err := s.scan(ctx, []model.Workflow{wf}, opts, false)
+// pushWait measures the window's pull-request pushes over every workflow.
+// When it cannot, it says why, and the waiting a cut saves is not known.
+func (s *Service) pushWait(ctx context.Context, opts *Options, sc *scan, names map[int64]string, windowEnd time.Time) (*analyze.PushWait, string, error) {
+	branch, err := s.Client.DefaultBranch(ctx)
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	if err != nil {
+		sc.diags = append(sc.diags, diag.Errorf(diag.KindNetwork, "global", err,
+			"could not read the default branch, so what a cut saves in waiting is not known: %v", err))
+		return nil, "the default branch could not be read, so pull-request pushes are not known", nil
+	}
+	if len(sc.incomplete) > 0 {
+		missing := make([]string, len(sc.incomplete))
+		for i, w := range sc.incomplete {
+			missing[i] = w.Workflow
+		}
+		verb := "is"
+		if len(missing) > 1 {
+			verb = "are"
+		}
+		return nil, fmt.Sprintf("%s %s missing run details, so which workflow ended a push last is not known", strings.Join(missing, ", "), verb), nil
+	}
+	pw := analyze.PushWaitOf(prepareLead(sc.lead, opts).AllDetails, createdBefore(sc.all, windowEnd), opts.Since, branch, names)
+	if pw == nil {
+		pw = &analyze.PushWait{}
+	}
+	return pw, "", nil
+}
+
+// fetched is an error when none of the listed runs of the workflow could be
+// fetched, in full or in part: a view of it would be empty.
+func fetched(sc *scan, workflowID int64) error {
+	for _, w := range sc.incomplete {
+		if w.WorkflowID == workflowID && len(ofWorkflow(sc.all, workflowID)) == 0 {
+			return nothingHydratedError(w.Listed, sc.diags)
+		}
+	}
+	return nil
+}
+
+func (s *Service) workflowView(opts *Options, wf model.Workflow, windowEnd time.Time, sc *scan, pw *analyze.PushWait, unavailable string) analyze.View {
+	v := analyze.BuildWorkflowView(wf, ofWorkflow(sc.filtered, wf.ID), ofWorkflow(sc.all, wf.ID), opts.Since, windowEnd, pw)
+	v.WaitingUnavailable = unavailable
+	v.Meta = showMeta(opts, []int64{wf.ID}, wf.Name, windowEnd, weekRuns(v.Weeks), sc)
+	v.Diagnostics = sc.diags
+	return v
+}
+
+// targetView describes the job or step name stands for, among the runs of
+// only when it is set.
+func (s *Service) targetView(opts *Options, only *model.Workflow, name string, windowEnd time.Time, sc *scan, names map[int64]string, pw *analyze.PushWait, unavailable string) (analyze.View, error) {
+	successful, all := sc.filtered, sc.all
+	if only != nil {
+		successful, all = ofWorkflow(successful, only.ID), ofWorkflow(all, only.ID)
+	}
+	t, err := resolveTarget(createdBefore(all, windowEnd), names, name)
 	if err != nil {
 		return nil, err
 	}
-	v := analyze.BuildWorkflowView(wf, sc.filtered, sc.all, opts.Since, windowEnd)
-	v.Meta = showMeta(opts, []int64{wf.ID}, wf.Name, windowEnd, weekRuns(v.Weeks), &sc)
-	v.Diagnostics = sc.diags
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if t.step != "" {
+		v := analyze.BuildStepView(t.step, names, successful, all, opts.Since, windowEnd, pw)
+		v.WaitingUnavailable = unavailable
+		v.Meta = showMeta(opts, v.WorkflowIDs(), "", windowEnd, []int{v.Runs}, sc)
+		v.Diagnostics = sc.diags
+		return v, nil
 	}
+	wf := model.Workflow{ID: t.workflowID, Name: names[t.workflowID]}
+	v := analyze.BuildJobView(wf, t.job, successful, all, opts.Since, windowEnd, pw)
+	v.WaitingUnavailable = unavailable
+	v.Meta = showMeta(opts, []int64{wf.ID}, wf.Name, windowEnd, weekRuns(v.Weeks), sc)
+	v.Diagnostics = sc.diags
 	return v, nil
+}
+
+func ofWorkflow(details []model.RunDetail, id int64) []model.RunDetail {
+	var of []model.RunDetail
+	for i := range details {
+		if details[i].Run.WorkflowID == id {
+			of = append(of, details[i])
+		}
+	}
+	return of
 }
 
 // createdBefore is the runs created before end: the listing is by day, so it

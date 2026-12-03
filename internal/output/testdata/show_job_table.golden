@@ -17,3 +17,10 @@ test  job of CI, 105 runs from 2026-03-01 to 2026-03-11
   WEEK OF          RUNS  TYPICAL  SLOW  RUNNER H
   2026-03-01         72      15m   21m      31.2
   2026-03-08 (3d)    33      16m   20m        14
+
+── What a cut would save ──
+  CUT  RUNNER H/WEEK  WAITING H/WEEK, AT MOST
+  15%            4.5                      1.2
+  30%              9                      1.6
+  50%             15                      1.6
+  Runner hours scale with the cut. Waiting counts only the pull-request pushes whose last run it ran in, up to that run's lead over the next workflow to end.

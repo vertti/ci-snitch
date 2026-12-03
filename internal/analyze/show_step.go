@@ -15,11 +15,14 @@ type StepView struct {
 	Kind string `json:"kind"`
 	Step string `json:"step"`
 	// Runs counts the runs the step executed in; a job row counts executions.
-	Runs        int               `json:"runs"`
-	Jobs        []StepJobRow      `json:"jobs"`
-	Total       StepJobRow        `json:"total"`
-	Meta        ResultMeta        `json:"meta"`
-	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+	Runs   int          `json:"runs"`
+	Jobs   []StepJobRow `json:"jobs"`
+	Total  StepJobRow   `json:"total"`
+	WhatIf []WhatIf     `json:"what_if"`
+	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
+	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
+	Meta               ResultMeta        `json:"meta"`
+	Diagnostics        []diag.Diagnostic `json:"diagnostics"`
 }
 
 // Diags implements View.
@@ -47,7 +50,7 @@ type stepSamples struct {
 
 // BuildStepView describes the step named step in every job of the runs
 // created from since up to until.
-func BuildStepView(step string, workflowNames map[int64]string, successful, all []model.RunDetail, since, until time.Time) *StepView {
+func BuildStepView(step string, workflowNames map[int64]string, successful, all []model.RunDetail, since, until time.Time, pw *PushWait) *StepView {
 	inWindow := func(run *model.WorkflowRun) bool {
 		return !run.CreatedAt.Before(since) && run.CreatedAt.Before(until)
 	}
@@ -94,6 +97,13 @@ func BuildStepView(step string, workflowNames map[int64]string, successful, all 
 	slices.SortFunc(v.Jobs, func(a, b StepJobRow) int {
 		return cmp.Or(cmp.Compare(b.RunnerHoursPerWeek, a.RunnerHoursPerWeek), cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.Job, b.Job), cmp.Compare(a.WorkflowID, b.WorkflowID))
 	})
+	// A step cut in every job of a workflow shortens the workflow by at most
+	// its longest typical time there.
+	typicalIn := make(map[int64]time.Duration)
+	for _, row := range v.Jobs {
+		typicalIn[row.WorkflowID] = max(typicalIn[row.WorkflowID], time.Duration(row.Typical))
+	}
+	v.WhatIf = whatIf(v.Total.RunnerHoursPerWeek, typicalIn, func(run int64) bool { return runs[run] }, pw, weeks)
 	return v
 }
 

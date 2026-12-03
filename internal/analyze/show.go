@@ -24,11 +24,14 @@ type WorkflowView struct {
 	Path     string `json:"path"`
 	// Jobs is the workflow's own overview: it holds all of its job time, so
 	// its rows are job groups.
-	Jobs        *Overview         `json:"jobs"`
-	TypicalRun  *Waterfall        `json:"typical_run,omitempty"`
-	Weeks       []WeekRow         `json:"weeks"`
-	Meta        ResultMeta        `json:"meta"`
-	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+	Jobs       *Overview  `json:"jobs"`
+	TypicalRun *Waterfall `json:"typical_run,omitempty"`
+	Weeks      []WeekRow  `json:"weeks"`
+	WhatIf     []WhatIf   `json:"what_if"`
+	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
+	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
+	Meta               ResultMeta        `json:"meta"`
+	Diagnostics        []diag.Diagnostic `json:"diagnostics"`
 }
 
 // Waterfall is one run with each job's start measured from the run's.
@@ -62,7 +65,7 @@ type WeekRow struct {
 
 // BuildWorkflowView describes wf from its runs created from since up to
 // until: successful as the analyzers time them, all as every run selected.
-func BuildWorkflowView(wf model.Workflow, successful, all []model.RunDetail, since, until time.Time) *WorkflowView {
+func BuildWorkflowView(wf model.Workflow, successful, all []model.RunDetail, since, until time.Time, pw *PushWait) *WorkflowView {
 	v := &WorkflowView{
 		Kind: "workflow", Workflow: wf.Name, Path: wf.Path,
 		Jobs:       BuildOverview(successful, all, map[int64]string{wf.ID: wf.Name}, since, until),
@@ -75,7 +78,20 @@ func BuildWorkflowView(wf model.Workflow, successful, all []model.RunDetail, sin
 		}
 		v.Weeks = append(v.Weeks, weekRow(wf.ID, successful, all, start, end))
 	}
+	var runnerHours float64
+	typicalIn := make(map[int64]time.Duration)
+	if v.Jobs != nil {
+		runnerHours = v.Jobs.RunnerHoursPerWeek
+	}
+	if v.TypicalRun != nil {
+		typicalIn[wf.ID] = time.Duration(v.TypicalRun.WallClock)
+	}
+	v.WhatIf = whatIf(runnerHours, typicalIn, nil, pw, weeksIn(since, until))
 	return v
+}
+
+func weeksIn(since, until time.Time) float64 {
+	return until.Sub(since).Hours() / (7 * 24)
 }
 
 func weekRow(workflowID int64, successful, all []model.RunDetail, start, end time.Time) WeekRow {
@@ -137,12 +153,15 @@ type JobView struct {
 	Kind     string `json:"kind"`
 	Workflow string `json:"workflow"`
 	// Job is the job's name without matrix values.
-	Job         string            `json:"job"`
-	Shards      []ShardRow        `json:"shards"`
-	Steps       []StepRow         `json:"steps"`
-	Weeks       []WeekRow         `json:"weeks"`
-	Meta        ResultMeta        `json:"meta"`
-	Diagnostics []diag.Diagnostic `json:"diagnostics"`
+	Job    string     `json:"job"`
+	Shards []ShardRow `json:"shards"`
+	Steps  []StepRow  `json:"steps"`
+	Weeks  []WeekRow  `json:"weeks"`
+	WhatIf []WhatIf   `json:"what_if"`
+	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
+	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
+	Meta               ResultMeta        `json:"meta"`
+	Diagnostics        []diag.Diagnostic `json:"diagnostics"`
 }
 
 // Diags implements View.
@@ -202,7 +221,7 @@ func callPath(name string) []string {
 
 // BuildJobView describes the jobs of wf whose name without matrix values is
 // job, from the runs created from since up to until.
-func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDetail, since, until time.Time) *JobView {
+func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDetail, since, until time.Time, pw *PushWait) *JobView {
 	v := &JobView{Kind: "job", Workflow: wf.Name, Job: job}
 	inWindow := func(run *model.WorkflowRun) bool {
 		return run.WorkflowID == wf.ID && !run.CreatedAt.Before(since) && run.CreatedAt.Before(until)
@@ -253,6 +272,18 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 		}
 		v.Weeks = append(v.Weeks, jobWeekRow(job, successful, all, start, end, wf.ID))
 	}
+	window := jobWeekRow(job, successful, all, since, until, wf.ID)
+	ran := make(map[int64]bool)
+	for i := range all {
+		d := &all[i]
+		for k := range d.Jobs {
+			if j := &d.Jobs[k]; started(j) && JobBase(j.Name) == job {
+				ran[d.Run.ID] = true
+			}
+		}
+	}
+	v.WhatIf = whatIf(window.RunnerHours/weeks, map[int64]time.Duration{wf.ID: time.Duration(window.Typical)},
+		func(run int64) bool { return ran[run] }, pw, weeks)
 	return v
 }
 

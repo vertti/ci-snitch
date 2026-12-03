@@ -37,7 +37,7 @@ func TestBuildStepView_ListsEveryJobTheStepRunsIn(t *testing.T) {
 		all[i].Run.ID = int64(i + 1)
 	}
 
-	v := BuildStepView("checkout", map[int64]string{1: "CI", 2: "Lint"}, successful, all, overviewStart, overviewEnd)
+	v := BuildStepView("checkout", map[int64]string{1: "CI", 2: "Lint"}, successful, all, overviewStart, overviewEnd, nil)
 
 	assert.Equal(t, "step", v.Kind)
 	require.Len(t, v.Jobs, 3)
@@ -71,7 +71,7 @@ func TestBuildStepView_RowsOfWorkflowsThatShareANameKeepTheirOrder(t *testing.T)
 	}
 
 	for range 50 {
-		v := BuildStepView("checkout", map[int64]string{1: "CI", 2: "CI"}, details, details, overviewStart, overviewEnd)
+		v := BuildStepView("checkout", map[int64]string{1: "CI", 2: "CI"}, details, details, overviewStart, overviewEnd, nil)
 		require.Len(t, v.Jobs, 2)
 		require.Equal(t, int64(1), v.Jobs[0].WorkflowID)
 	}
