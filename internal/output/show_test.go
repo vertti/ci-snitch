@@ -38,6 +38,11 @@ func showTestView() *analyze.WorkflowView {
 			{Start: since, End: since.AddDate(0, 0, 7), Runs: 72, Typical: m(15), Slow: m(21), RunnerHours: 31.2},
 			{Start: since.AddDate(0, 0, 7), End: since.AddDate(0, 0, 10), Runs: 33, Typical: m(16), Slow: m(20), RunnerHours: 14},
 		},
+		WhatIf: []analyze.WhatIf{
+			{CutPct: 15, RunnerHoursPerWeek: 4.5, WaitingHoursPerWeek: 1.2},
+			{CutPct: 30, RunnerHoursPerWeek: 9, WaitingHoursPerWeek: 1.6},
+			{CutPct: 50, RunnerHoursPerWeek: 15, WaitingHoursPerWeek: 1.6},
+		},
 		Meta: analyze.ResultMeta{
 			Repo: "example-org/example-repo", TotalRuns: 105, TimeRange: [2]time.Time{since, since.AddDate(0, 0, 10)},
 			Incomplete: []analyze.IncompleteWorkflow{{Workflow: "CI", Hydrated: 105, Listed: 107}},
@@ -59,8 +64,9 @@ func showTestJobView() *analyze.JobView {
 			{Name: "Set up Go", Runs: 210, Typical: m(1), Slow: m(2), PctOfJobTime: 12.2},
 			{Name: "Checkout | fetch", Runs: 210, Typical: m(0.25), Slow: m(0.5), PctOfJobTime: 3},
 		},
-		Weeks: view.Weeks,
-		Meta:  view.Meta,
+		Weeks:  view.Weeks,
+		WhatIf: view.WhatIf,
+		Meta:   view.Meta,
 	}
 }
 
@@ -152,8 +158,9 @@ func showTestStepView() *analyze.StepView {
 			{Workflow: "CI", Job: "test", Runs: 210, Typical: m(1), Slow: m(2.5), PctOverTwiceTypical: 7.1, RunnerHoursPerWeek: 2.4},
 			{Workflow: "Lint | docs", Job: "lint", Runs: 90, Typical: m(0.5), Slow: m(0.75), PctOverTwiceTypical: 0, RunnerHoursPerWeek: 0.5},
 		},
-		Total: analyze.StepJobRow{Runs: 300, Typical: m(1), Slow: m(2.25), PctOverTwiceTypical: 5, RunnerHoursPerWeek: 2.9},
-		Meta:  view.Meta,
+		Total:  analyze.StepJobRow{Runs: 300, Typical: m(1), Slow: m(2.25), PctOverTwiceTypical: 5, RunnerHoursPerWeek: 2.9},
+		WhatIf: view.WhatIf,
+		Meta:   view.Meta,
 	}
 }
 

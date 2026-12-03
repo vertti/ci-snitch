@@ -165,16 +165,22 @@ func checkShow(ctx context.Context, svc *app.Service, opts *app.Options, name st
 	if err := renderView(v); err != nil {
 		return err
 	}
+	if len(wv.WhatIf) != 3 {
+		return fmt.Errorf("show %q has %d what-if rows, want 3", name, len(wv.WhatIf))
+	}
 	if wv.TypicalRun == nil || len(wv.TypicalRun.Jobs) == 0 {
 		fmt.Printf("Show %q: %d runs, %d weeks, no successful run to show a job of\n", wv.Workflow, wv.Meta.TotalRuns, len(wv.Weeks))
 		return nil
 	}
 	fmt.Printf("Show %q: %d runs, %d weeks, typical run with %d jobs\n", wv.Workflow, wv.Meta.TotalRuns, len(wv.Weeks), len(wv.TypicalRun.Jobs))
+	return checkShowJob(ctx, svc, opts, name, analyze.JobBase(wv.TypicalRun.Jobs[0].Name))
+}
 
-	job := analyze.JobBase(wv.TypicalRun.Jobs[0].Name)
+// checkShowJob runs `show` on a job of the workflow and on one of its steps.
+func checkShowJob(ctx context.Context, svc *app.Service, opts *app.Options, name, job string) error {
 	jobOpts := *opts
 	jobOpts.Workflow = name
-	v, err = svc.Show(ctx, &jobOpts, job)
+	v, err := svc.Show(ctx, &jobOpts, job)
 	if err != nil {
 		return fmt.Errorf("show --workflow %q %q: %w", name, job, err)
 	}

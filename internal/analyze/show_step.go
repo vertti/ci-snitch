@@ -18,6 +18,7 @@ type StepView struct {
 	Runs        int               `json:"runs"`
 	Jobs        []StepJobRow      `json:"jobs"`
 	Total       StepJobRow        `json:"total"`
+	WhatIf      []WhatIf          `json:"what_if"`
 	Meta        ResultMeta        `json:"meta"`
 	Diagnostics []diag.Diagnostic `json:"diagnostics"`
 }
@@ -47,7 +48,7 @@ type stepSamples struct {
 
 // BuildStepView describes the step named step in every job of the runs
 // created from since up to until.
-func BuildStepView(step string, workflowNames map[int64]string, successful, all []model.RunDetail, since, until time.Time) *StepView {
+func BuildStepView(step string, workflowNames map[int64]string, successful, all []model.RunDetail, since, until time.Time, pw *PushWait) *StepView {
 	inWindow := func(run *model.WorkflowRun) bool {
 		return !run.CreatedAt.Before(since) && run.CreatedAt.Before(until)
 	}
@@ -94,6 +95,13 @@ func BuildStepView(step string, workflowNames map[int64]string, successful, all 
 	slices.SortFunc(v.Jobs, func(a, b StepJobRow) int {
 		return cmp.Or(cmp.Compare(b.RunnerHoursPerWeek, a.RunnerHoursPerWeek), cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.Job, b.Job), cmp.Compare(a.WorkflowID, b.WorkflowID))
 	})
+	// A step cut in every job of a workflow shortens the workflow by at most
+	// its longest typical time there.
+	typicalIn := make(map[int64]time.Duration)
+	for _, row := range v.Jobs {
+		typicalIn[row.WorkflowID] = max(typicalIn[row.WorkflowID], time.Duration(row.Typical))
+	}
+	v.WhatIf = whatIf(v.Total.RunnerHoursPerWeek, typicalIn, pw, weeks)
 	return v
 }
 

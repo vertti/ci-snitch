@@ -47,7 +47,7 @@ func TestResolveWorkflow(t *testing.T) {
 	}
 }
 
-func TestShow_FetchesTheNamedWorkflowAloneAndNoRunsBeforeTheWindow(t *testing.T) {
+func TestShow_FetchesEveryWorkflowWithItsRunsBeforeTheWindowAndDescribesTheNamedOne(t *testing.T) {
 	ci := fakeRunDetail(1, "success")
 	docs := fakeRunDetail(2, "success")
 	docs.Run.WorkflowID, docs.Run.WorkflowName = 2, "Docs"
@@ -62,8 +62,9 @@ func TestShow_FetchesTheNamedWorkflowAloneAndNoRunsBeforeTheWindow(t *testing.T)
 	wv, ok := v.(*analyze.WorkflowView)
 	require.True(t, ok)
 	assert.Equal(t, "Docs", wv.Workflow)
-	assert.Equal(t, []int64{2}, f.hydratedIDs)
-	assert.Empty(t, f.topUps)
+	assert.ElementsMatch(t, []int64{1, 2}, f.hydratedIDs)
+	assert.Len(t, f.topUps, 2)
+	assert.Equal(t, 1, wv.Meta.TotalRuns, "CI's run is not Docs'")
 	require.NotNil(t, wv.TypicalRun)
 	assert.Equal(t, int64(2), wv.TypicalRun.RunID)
 }
@@ -109,7 +110,6 @@ func TestShow_ANameNoWorkflowHasIsAJob(t *testing.T) {
 	assert.Equal(t, "Docs", jv.Workflow)
 	assert.Equal(t, "lint", jv.Job)
 	assert.ElementsMatch(t, []int64{1, 2}, f.hydratedIDs, "every workflow is fetched to find the job")
-	assert.Empty(t, f.topUps)
 }
 
 func TestShow_AJobInSeveralWorkflowsListsThem(t *testing.T) {
@@ -129,8 +129,7 @@ func TestShow_TheWorkflowFlagLooksForTheJobInThatWorkflowAlone(t *testing.T) {
 	require.NoError(t, err)
 	jv, ok := v.(*analyze.JobView)
 	require.True(t, ok)
-	assert.Equal(t, "Docs", jv.Workflow)
-	assert.Equal(t, []int64{2}, f.hydratedIDs)
+	assert.Equal(t, "Docs", jv.Workflow, "CI's build is not looked at")
 }
 
 func TestShow_NoWorkflowOrJobMatches(t *testing.T) {
@@ -242,4 +241,30 @@ func TestShow_ARunCreatedAfterTheWindowDoesNotDecideWhatANameIs(t *testing.T) {
 	jv, ok := v.(*analyze.JobView)
 	require.True(t, ok, "got %T", v)
 	assert.Equal(t, "compile docs", jv.Job)
+}
+
+func TestShow_AWorkflowsWhatIfSavesWaitingOnThePushesItEndsLast(t *testing.T) {
+	f := twoWorkflowsWithABuild()
+	f.defaultBranch = "main"
+	for i := range f.details {
+		run := &f.details[i].Run
+		run.Event, run.HeadBranch = "pull_request", "feature"
+	}
+	f.runs = map[int64][]model.WorkflowRun{1: {f.details[0].Run}, 2: {f.details[1].Run}}
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+	opts := &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour), Now: testBase.Add(time.Hour)}
+	weeks := 25.0 / (7 * 24)
+
+	docs, err := svc.Show(context.Background(), opts, "Docs")
+	require.NoError(t, err)
+	ci, err := svc.Show(context.Background(), opts, "CI")
+	require.NoError(t, err)
+
+	dv, ok := docs.(*analyze.WorkflowView)
+	require.True(t, ok)
+	assert.InDelta(t, 1/weeks*57.5/3600, dv.WhatIf[2].WaitingHoursPerWeek, 1e-9,
+		"Docs ends a minute after CI; half its 1m55s run is under that lead")
+	cv, ok := ci.(*analyze.WorkflowView)
+	require.True(t, ok)
+	assert.Zero(t, cv.WhatIf[2].WaitingHoursPerWeek, "CI never ends a push last")
 }

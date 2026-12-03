@@ -7,3 +7,10 @@ Set up Go  step in 2 jobs, 105 runs from 2026-03-01 to 2026-03-11
   CI / test            210       1m  2m30s                  7%            2.4
   Lint | docs / lint    90      30s    45s                  0%            0.5
   all jobs             300       1m  2m15s                  5%            2.9
+
+── What a cut would save ──
+  CUT  RUNNER H/WEEK  WAITING H/WEEK, AT MOST
+  15%            4.5                      1.2
+  30%              9                      1.6
+  50%             15                      1.6
+  Runner hours scale with the cut. Waiting counts only the pull-request pushes its workflow ends last, up to the lead over the next workflow to end.

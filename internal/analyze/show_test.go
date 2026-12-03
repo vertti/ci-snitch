@@ -33,7 +33,7 @@ func showFixture() (successful, all []model.RunDetail) {
 func TestBuildWorkflowView_TypicalRunIsTheSuccessfulRunWithTheMedianWallClock(t *testing.T) {
 	successful, all := showFixture()
 
-	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI", Path: ".github/workflows/ci.yml"}, successful, all, overviewStart, overviewEnd)
+	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI", Path: ".github/workflows/ci.yml"}, successful, all, overviewStart, overviewEnd, nil)
 
 	require.NotNil(t, v.TypicalRun)
 	assert.Equal(t, int64(10), v.TypicalRun.RunID, "wall-clocks 11m, 13m, 15m and 25m: the upper of the middle two")
@@ -48,7 +48,7 @@ func TestBuildWorkflowView_TypicalRunIsTheSuccessfulRunWithTheMedianWallClock(t 
 func TestBuildWorkflowView_ListsTheWorkflowByJobGroup(t *testing.T) {
 	successful, all := showFixture()
 
-	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI"}, successful, all, overviewStart, overviewEnd)
+	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI"}, successful, all, overviewStart, overviewEnd, nil)
 
 	require.NotNil(t, v.Jobs)
 	require.Len(t, v.Jobs.Rows, 2)
@@ -61,7 +61,7 @@ func TestBuildWorkflowView_WeeksRunFromSinceAndTheLastOneEndsWithTheWindow(t *te
 	successful, all := showFixture()
 	until := overviewStart.AddDate(0, 0, 10)
 
-	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI"}, successful, all, overviewStart, until)
+	v := BuildWorkflowView(model.Workflow{ID: 1, Name: "CI"}, successful, all, overviewStart, until, nil)
 
 	require.Len(t, v.Weeks, 2)
 	first, last := v.Weeks[0], v.Weeks[1]
@@ -80,7 +80,7 @@ func TestBuildWorkflowView_WeeksRunFromSinceAndTheLastOneEndsWithTheWindow(t *te
 func TestBuildJobView_ListsTheShardsSideBySide(t *testing.T) {
 	successful, all := showFixture()
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", successful, all, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", successful, all, overviewStart, overviewEnd, nil)
 
 	assert.Equal(t, "job", v.Kind)
 	require.Len(t, v.Shards, 2)
@@ -96,7 +96,7 @@ func TestBuildJobView_ListsTheShardsSideBySide(t *testing.T) {
 func TestBuildJobView_WeeksTimeTheJobFromItsFirstShardToItsLast(t *testing.T) {
 	successful, all := showFixture()
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", successful, all, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", successful, all, overviewStart, overviewEnd, nil)
 
 	require.Len(t, v.Weeks, 2)
 	assert.Equal(t, 3, v.Weeks[0].Runs)
@@ -121,7 +121,7 @@ func TestBuildJobView_StepsAddUpOverTheShards(t *testing.T) {
 	}
 	details := []model.RunDetail{run(1, 0, 2*time.Minute), run(2, 1, time.Minute)}
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", details, details, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", details, details, overviewStart, overviewEnd, nil)
 
 	require.Len(t, v.Steps, 2)
 	assert.Equal(t, StepRow{Name: "run", Runs: 4, Typical: Duration(2 * time.Minute), Slow: Duration(4 * time.Minute), PctOfJobTime: 100 * 9.0 / 13}, roundSlow(v.Steps[0]))
@@ -142,7 +142,7 @@ func TestBuildJobView_AStepUnderASecondCountsAndASkippedOneDoesNot(t *testing.T)
 	}
 	details := []model.RunDetail{rd}
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", details, details, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "test", details, details, overviewStart, overviewEnd, nil)
 
 	require.Len(t, v.Steps, 1)
 	assert.Equal(t, "echo", v.Steps[0].Name)
@@ -172,7 +172,7 @@ func TestBuildJobView_AJobThatStartedCountsWhateverItsTimestamps(t *testing.T) {
 	}
 	details := []model.RunDetail{timed, instant, unfinished}
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd, nil)
 
 	require.Len(t, v.Shards, 1)
 	assert.Equal(t, 3, v.Shards[0].Runs)
@@ -201,7 +201,7 @@ func TestBuildJobView_AStepShareCountsOnlyTheStepsOfTimedJobs(t *testing.T) {
 	}
 	details := []model.RunDetail{timedRun, untimedRun}
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd, nil)
 
 	require.Len(t, v.Steps, 1)
 	assert.Equal(t, 2, v.Steps[0].Runs)
@@ -215,7 +215,7 @@ func TestBuildJobView_AJobWithoutAStartCountsWhenAStepOfItStarted(t *testing.T) 
 	j.StartedAt, j.CompletedAt = time.Time{}, time.Time{}
 	details := []model.RunDetail{rd}
 
-	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd)
+	v := BuildJobView(model.Workflow{ID: 1, Name: "CI"}, "build", details, details, overviewStart, overviewEnd, nil)
 
 	require.Len(t, v.Shards, 1)
 	assert.Equal(t, 1, v.Shards[0].Runs)

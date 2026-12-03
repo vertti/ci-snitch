@@ -32,3 +32,13 @@ lint        30s    1m   ███
 | ------- | ---- | ------- | ---- | -------- |
 | 2026-03-01 | 72 | 15m | 21m | 31.2 |
 | 2026-03-08 (3d) | 33 | 16m | 20m | 14 |
+
+## What a cut would save
+
+Runner hours scale with the cut. Waiting counts only the pull-request pushes its workflow ends last, up to the lead over the next workflow to end.
+
+| Cut | Runner h/week | Waiting h/week, at most |
+| --- | ------------- | ----------------------- |
+| 15% | 4.5 | 1.2 |
+| 30% | 9 | 1.6 |
+| 50% | 15 | 1.6 |

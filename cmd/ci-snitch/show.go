@@ -31,6 +31,9 @@ matches is looked for among the jobs and steps of every workflow, or of the --wo
 one: a job's exact name, with or without matrix values, then a step's, then a part of
 a job's name in any case, then a part of a step's.
 
+Each view ends with what cutting its time by 15%, 30% and 50% would save per week in
+runner hours, and at most in waiting on the pull-request pushes its workflow ends last.
+
 If no repository is specified, detects the GitHub remote from the current directory.`,
 		Args:         cobra.RangeArgs(1, 2),
 		SilenceUsage: true,
