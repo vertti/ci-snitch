@@ -142,3 +142,30 @@ func TestWaterfallLines_AJobStartedBeforeItsRunStartsItsBarAtTheEdge(t *testing.
 
 	assert.Equal(t, "build    -2s  1m02s  "+bar(40), lines[1])
 }
+
+func showTestStepView() *analyze.StepView {
+	view := showTestView()
+	m := func(n float64) analyze.Duration { return analyze.Duration(n * float64(time.Minute)) }
+	return &analyze.StepView{
+		Kind: "step", Step: "Set up Go", Runs: 105,
+		Jobs: []analyze.StepJobRow{
+			{Workflow: "CI", Job: "test", Runs: 210, Typical: m(1), Slow: m(2.5), PctOverTwiceTypical: 7.1, RunnerHoursPerWeek: 2.4},
+			{Workflow: "Lint | docs", Job: "lint", Runs: 90, Typical: m(0.5), Slow: m(0.75), PctOverTwiceTypical: 0, RunnerHoursPerWeek: 0.5},
+		},
+		Total: analyze.StepJobRow{Runs: 300, Typical: m(1), Slow: m(2.25), PctOverTwiceTypical: 5, RunnerHoursPerWeek: 2.9},
+		Meta:  view.Meta,
+	}
+}
+
+func TestGolden_ShowStepTable(t *testing.T) {
+	var buf bytes.Buffer
+	pal := plainPalette()
+	writeStepTable(&buf, showTestStepView(), &pal)
+	checkGolden(t, "show_step_table.golden", buf.Bytes())
+}
+
+func TestGolden_ShowStepMarkdown(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, FormatView(&buf, showTestStepView(), "markdown"))
+	checkGolden(t, "show_step_markdown.golden", buf.Bytes())
+}

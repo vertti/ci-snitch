@@ -19,15 +19,17 @@ func newShowCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "show [owner/repo] <workflow|job>",
-		Short: "Show one workflow or job: where its time goes, run by run and week by week",
+		Use:   "show [owner/repo] <workflow|job|step>",
+		Short: "Show one workflow, job or step: where its time goes",
 		Long: `Show one workflow: its typical run as a waterfall of jobs, its job groups and its runs week by week.
-Or show one job: its matrix shards side by side, its steps and its runs week by week.
+Or one job: its matrix shards side by side, its steps and its runs week by week.
+Or one step: every job it runs in, typical and slow, and how often it took over twice its typical time.
 
 A workflow is named by its exact name, its file (ci.yml or .github/workflows/ci.yml),
 or a part of its name in any case that no other workflow shares. A name no workflow
-matches is looked for among the jobs of every workflow, or of the --workflow one:
-its exact name, with or without matrix values, or a part of one name in any case.
+matches is looked for among the jobs and steps of every workflow, or of the --workflow
+one: a job's exact name, with or without matrix values, then a step's, then a part of
+a job's name in any case, then a part of a step's.
 
 If no repository is specified, detects the GitHub remote from the current directory.`,
 		Args:         cobra.RangeArgs(1, 2),
@@ -43,7 +45,7 @@ If no repository is specified, detects the GitHub remote from the current direct
 				return err
 			}
 			name := args[len(args)-1]
-			svc, opts, closeStore, err := scan.open(args[:len(args)-1], "ci-snitch show <owner/repo> <workflow|job>")
+			svc, opts, closeStore, err := scan.open(args[:len(args)-1], "ci-snitch show <owner/repo> <workflow|job|step>")
 			if err != nil {
 				return err
 			}
@@ -65,7 +67,7 @@ If no repository is specified, detects the GitHub remote from the current direct
 	}
 
 	scan.register(cmd)
-	cmd.Flags().StringVar(&workflow, "workflow", "", "look for the job in this workflow only")
+	cmd.Flags().StringVar(&workflow, "workflow", "", "look for the job or step in this workflow only")
 	cmd.Flags().StringVar(&format, "format", "table", "output format: "+strings.Join(output.ShowFormats, ", "))
 	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions(output.ShowFormats, cobra.ShellCompDirectiveNoFileComp))
 	return cmd

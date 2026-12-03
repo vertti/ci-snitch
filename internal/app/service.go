@@ -638,7 +638,7 @@ func (idx *cacheIndex) servable(wfID int64, run *model.WorkflowRun) bool {
 // neverRan reports a run whose jobs were all skipped: it has no timed jobs or
 // steps, so there is nothing to hydrate and the listing already says it all.
 func neverRan(run *model.WorkflowRun) bool {
-	return run.Conclusion == "skipped"
+	return run.Conclusion == conclusionSkipped
 }
 
 // countRuns also prices the fetch in GraphQL points. Each workflow is batched

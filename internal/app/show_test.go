@@ -138,17 +138,17 @@ func TestShow_NoWorkflowOrJobMatches(t *testing.T) {
 
 	_, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "deploy")
 
-	require.EqualError(t, err, `no workflow or job matches "deploy"; workflows: CI, Docs`)
+	require.EqualError(t, err, `no workflow, job or step matches "deploy"; workflows: CI, Docs`)
 }
 
 func TestResolveJob_AnExactNameBeatsAPartOfAnother(t *testing.T) {
 	details := []model.RunDetail{fakeRunDetail(1, "success")}
 	details[0].Jobs = append(details[0].Jobs, model.Job{Name: "build docs"})
 
-	got, err := resolveJob(details, map[int64]string{1: "CI"}, "build")
+	got, err := resolveTarget(details, map[int64]string{1: "CI"}, "build")
 
 	require.NoError(t, err)
-	assert.Equal(t, jobUnit{workflowID: 1, job: "build"}, got)
+	assert.Equal(t, target{workflowID: 1, job: "build"}, got)
 }
 
 func TestShow_AJobNamesOnlyItsOwnWorkflowAsMissingRunDetails(t *testing.T) {
@@ -177,4 +177,69 @@ func TestShow_AJobIsNotMissingTheRunsOfAnotherWorkflowWithItsWorkflowsName(t *te
 	require.True(t, ok)
 	assert.Equal(t, []int64{1}, jv.Meta.WorkflowIDs)
 	assert.Empty(t, jv.Meta.Incomplete, "the other CI's run is missing, not this one's")
+}
+
+func withStep(rd *model.RunDetail, step string) *model.RunDetail {
+	j := &rd.Jobs[0]
+	j.Steps = append(j.Steps, model.Step{Name: step, Conclusion: "success", StartedAt: j.StartedAt, CompletedAt: j.CompletedAt})
+	return rd
+}
+
+func TestShow_ANameNoWorkflowOrJobHasIsAStepInEveryWorkflow(t *testing.T) {
+	f := twoWorkflowsWithABuild()
+	withStep(&f.details[0], "Set up Go")
+	withStep(&f.details[1], "Set up Go")
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-24 * time.Hour)}, "set up")
+
+	require.NoError(t, err)
+	sv, ok := v.(*analyze.StepView)
+	require.True(t, ok)
+	assert.Equal(t, "Set up Go", sv.Step)
+	assert.Len(t, sv.Jobs, 2)
+	assert.Equal(t, []int64{1, 2}, sv.Meta.WorkflowIDs)
+	assert.Equal(t, 2, sv.Meta.TotalRuns)
+}
+
+func TestResolveTarget_AJobBeatsAStepOfItsNameAndAStepBeatsAPartOfAJobsName(t *testing.T) {
+	rd := fakeRunDetail(1, "success")
+	withStep(withStep(&rd, "build"), "lint")
+	rd.Jobs = append(rd.Jobs, model.Job{Name: "lint docs", StartedAt: testBase})
+	details := []model.RunDetail{rd}
+
+	job, err := resolveTarget(details, map[int64]string{1: "CI"}, "build")
+	require.NoError(t, err)
+	assert.Equal(t, target{workflowID: 1, job: "build"}, job)
+
+	step, err := resolveTarget(details, map[int64]string{1: "CI"}, "lint")
+	require.NoError(t, err)
+	assert.Equal(t, target{step: "lint"}, step)
+}
+
+func TestResolveTarget_SeveralStepsListTheirNames(t *testing.T) {
+	rd := fakeRunDetail(1, "success")
+	withStep(withStep(&rd, "Run unit tests"), "Run e2e tests")
+
+	_, err := resolveTarget([]model.RunDetail{rd}, map[int64]string{1: "CI"}, "tests")
+
+	require.EqualError(t, err, `"tests" matches 2 steps: Run e2e tests, Run unit tests`)
+}
+
+func TestShow_ARunCreatedAfterTheWindowDoesNotDecideWhatANameIs(t *testing.T) {
+	inWindow := fakeRunDetail(1, "success")
+	inWindow.Jobs[0].Name = "compile docs"
+	later := fakeRunDetail(2, "success")
+	later.Run.CreatedAt = testBase.Add(2 * time.Hour)
+	later.Jobs[0].Name = "package"
+	withStep(&later, "compile")
+	f := fetcherFor(inWindow, later)
+	svc := &Service{Client: f, Prog: output.NewProgressQuiet()}
+
+	v, err := svc.Show(context.Background(), &Options{Repo: "example-org/example-repo", Since: testBase.Add(-time.Hour), Now: testBase.Add(time.Hour)}, "compile")
+
+	require.NoError(t, err)
+	jv, ok := v.(*analyze.JobView)
+	require.True(t, ok, "got %T", v)
+	assert.Equal(t, "compile docs", jv.Job)
 }

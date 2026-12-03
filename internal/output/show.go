@@ -37,6 +37,17 @@ func FormatView(w io.Writer, v analyze.View, format string) error {
 			view.Diagnostics = nonNil(view.Diagnostics)
 			return encodeJSON(out, &view)
 		}
+	case *analyze.StepView:
+		switch format {
+		case formatTable:
+			writeStepTable(out, v, &p)
+		case formatMarkdown:
+			writeStepMD(out, v)
+		default:
+			view := *v
+			view.Diagnostics = nonNil(view.Diagnostics)
+			return encodeJSON(out, &view)
+		}
 	case *analyze.JobView:
 		switch format {
 		case formatTable:
@@ -142,6 +153,43 @@ func writeJobMD(w io.Writer, v *analyze.JobView) {
 	}
 	_, _ = fmt.Fprint(w, "## Weekly\n\n")
 	writeRowsMD(w, weekRows(v.Weeks))
+}
+
+func writeStepTable(w io.Writer, v *analyze.StepView, p *palette) {
+	if notice := partialDataNotice(&v.Meta); notice != "" {
+		_, _ = fmt.Fprintf(w, "%s%sPARTIAL DATA:%s %s\n\n", p.bold, p.yellow, p.reset, notice)
+	}
+	_, _ = fmt.Fprintf(w, "%s%s%s  %s%s%s\n\n", p.bold, v.Step, p.reset, p.dim, viewScope(stepSubject("step", v), &v.Meta), p.reset)
+	_, _ = fmt.Fprintf(w, "%s── Jobs it runs in, timed in successful runs ──%s\n", p.dim, p.reset)
+	p.writeRows(w, stepJobRows(v))
+}
+
+func writeStepMD(w io.Writer, v *analyze.StepView) {
+	_, _ = fmt.Fprintf(w, "# %s\n\n%s.\n\n", v.Step, viewScope(stepSubject("Step", v), &v.Meta))
+	if notice := partialDataNotice(&v.Meta); notice != "" {
+		_, _ = fmt.Fprintf(w, "> **Partial data:** %s\n\n", notice)
+	}
+	_, _ = fmt.Fprint(w, "## Jobs it runs in\n\nTimed in successful runs.\n\n")
+	writeRowsMD(w, stepJobRows(v))
+}
+
+func stepSubject(noun string, v *analyze.StepView) string {
+	return noun + " in " + plural(len(v.Jobs), "job")
+}
+
+func stepJobRows(v *analyze.StepView) [][]string {
+	rows := [][]string{append(timedHeader("Job", "Over twice typical"), "Runner h/week")}
+	cells := func(label string, r *analyze.StepJobRow) []string {
+		return []string{label, strconv.Itoa(r.Runs), fmtDur(r.Typical), fmtDur(r.Slow),
+			fmt.Sprintf("%.0f%%", r.PctOverTwiceTypical), fmtNumber(r.RunnerHoursPerWeek)}
+	}
+	for i := range v.Jobs {
+		rows = append(rows, cells(jobLabel(v.Jobs[i].Workflow, v.Jobs[i].Job), &v.Jobs[i]))
+	}
+	if len(v.Jobs) > 1 {
+		rows = append(rows, cells("all jobs", &v.Total))
+	}
+	return rows
 }
 
 // viewScope says what a view is, and which runs it was drawn from.

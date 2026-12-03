@@ -186,7 +186,27 @@ func checkShow(ctx context.Context, svc *app.Service, opts *app.Options, name st
 		return err
 	}
 	fmt.Printf("Show job %q: %d runs, %d shards, %d steps\n", jv.Job, jv.Meta.TotalRuns, len(jv.Shards), len(jv.Steps))
-	return nil
+	step := ""
+	for i := range jv.Steps {
+		if jv.Steps[i].Name != jv.Job {
+			step = jv.Steps[i].Name
+			break
+		}
+	}
+	if step == "" {
+		return nil
+	}
+	v, err = svc.Show(ctx, &jobOpts, step)
+	if err != nil {
+		return fmt.Errorf("show --workflow %q %q: %w", name, step, err)
+	}
+	if sv, ok := v.(*analyze.StepView); ok {
+		if len(sv.Jobs) == 0 || sv.Runs == 0 {
+			return fmt.Errorf("show --workflow %q %q gave no jobs or runs", name, step)
+		}
+		fmt.Printf("Show step %q: %d runs, %d jobs\n", sv.Step, sv.Runs, len(sv.Jobs))
+	}
+	return renderView(v)
 }
 
 func renderView(v analyze.View) error {

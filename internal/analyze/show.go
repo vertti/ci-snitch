@@ -267,7 +267,7 @@ func jobsOf(details []model.RunDetail, job string, keep func(*model.WorkflowRun)
 		var jobs []*model.Job
 		for k := range details[i].Jobs {
 			j := &details[i].Jobs[k]
-			if j.Conclusion != conclusionSkipped && !j.StartedAt.IsZero() && JobBase(j.Name) == job {
+			if started(j) && JobBase(j.Name) == job {
 				jobs = append(jobs, j)
 			}
 		}
@@ -276,6 +276,23 @@ func jobsOf(details []model.RunDetail, job string, keep func(*model.WorkflowRun)
 		}
 	}
 	return out
+}
+
+// started reports a job that was not skipped and has a start, its own or
+// one of its steps'.
+func started(j *model.Job) bool {
+	if j.Conclusion == conclusionSkipped {
+		return false
+	}
+	if !j.StartedAt.IsZero() {
+		return true
+	}
+	for k := range j.Steps {
+		if !j.Steps[k].StartedAt.IsZero() && j.Steps[k].Conclusion != conclusionSkipped {
+			return true
+		}
+	}
+	return false
 }
 
 // timed reports a job whose start and end are both known.

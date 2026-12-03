@@ -1,0 +1,15 @@
+# Set up Go
+
+Step in 2 jobs, 105 runs from 2026-03-01 to 2026-03-11.
+
+> **Partial data:** 1 workflow is missing run details (CI: 105 of 107 runs fetched). Every number below covers only the fetched runs.
+
+## Jobs it runs in
+
+Timed in successful runs.
+
+| Job | Runs | Typical | Slow | Over twice typical | Runner h/week |
+| --- | ---- | ------- | ---- | ------------------ | ------------- |
+| CI / test | 210 | 1m | 2m30s | 7% | 2.4 |
+| Lint \| docs / lint | 90 | 30s | 45s | 0% | 0.5 |
+| all jobs | 300 | 1m | 2m15s | 5% | 2.9 |
