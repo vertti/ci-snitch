@@ -43,6 +43,11 @@ func showTestView() *analyze.WorkflowView {
 			{CutPct: 30, RunnerHoursPerWeek: 9, WaitingHoursPerWeek: new(1.6)},
 			{CutPct: 50, RunnerHoursPerWeek: 15, WaitingHoursPerWeek: new(1.6)},
 		},
+		Links: []analyze.RunLink{
+			{Label: "typical", RunID: 1001, Took: analyze.Duration(16 * time.Minute), CreatedAt: since.AddDate(0, 0, 3)},
+			{Label: "slow", RunID: 1002, JobID: 5002, Took: analyze.Duration(21 * time.Minute), CreatedAt: since.AddDate(0, 0, 5)},
+			{Label: "slowest", RunID: 1003, Took: analyze.Duration(64 * time.Minute), CreatedAt: since.AddDate(0, 0, 8)},
+		},
 		Meta: analyze.ResultMeta{
 			Repo: "example-org/example-repo", TotalRuns: 105, TimeRange: [2]time.Time{since, since.AddDate(0, 0, 10)},
 			Incomplete: []analyze.IncompleteWorkflow{{Workflow: "CI", Hydrated: 105, Listed: 107}},
@@ -66,6 +71,7 @@ func showTestJobView() *analyze.JobView {
 		},
 		Weeks:  view.Weeks,
 		WhatIf: view.WhatIf,
+		Links:  view.Links,
 		Meta:   view.Meta,
 	}
 }
@@ -160,6 +166,7 @@ func showTestStepView() *analyze.StepView {
 		},
 		Total:  analyze.StepJobRow{Runs: 300, Typical: m(1), Slow: m(2.25), PctOverTwiceTypical: 5, RunnerHoursPerWeek: 2.9},
 		WhatIf: view.WhatIf,
+		Links:  view.Links,
 		Meta:   view.Meta,
 	}
 }

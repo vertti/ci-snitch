@@ -19,6 +19,7 @@ type StepView struct {
 	Jobs   []StepJobRow `json:"jobs"`
 	Total  StepJobRow   `json:"total"`
 	WhatIf []WhatIf     `json:"what_if"`
+	Links  []RunLink    `json:"links"`
 	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
 	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
 	Meta               ResultMeta        `json:"meta"`
@@ -86,7 +87,6 @@ func BuildStepView(step string, workflowNames map[int64]string, successful, all 
 	}
 	sample(all, inWindow, func(s *stepSamples, d time.Duration) { s.runs++; s.time += d }, runs)
 	sample(successful, succeededIn(inWindow), func(s *stepSamples, d time.Duration) { s.durations = append(s.durations, d) }, map[int64]bool{})
-
 	weeks := until.Sub(since).Hours() / (7 * 24)
 	v := &StepView{Kind: "step", Step: step, Runs: len(runs), Total: total.row(weeks)}
 	for key, s := range perJob {
@@ -104,6 +104,7 @@ func BuildStepView(step string, workflowNames map[int64]string, successful, all 
 		typicalIn[row.WorkflowID] = max(typicalIn[row.WorkflowID], time.Duration(row.Typical))
 	}
 	v.WhatIf = whatIf(v.Total.RunnerHoursPerWeek, typicalIn, func(run int64) bool { return runs[run] }, pw, weeks)
+	v.Links = runLinks(stepExecutions(step, successful, succeededIn(inWindow)))
 	return v
 }
 
@@ -133,4 +134,25 @@ func (v *StepView) WorkflowIDs() []int64 {
 		set[row.WorkflowID] = true
 	}
 	return slices.Sorted(maps.Keys(set))
+}
+
+// stepExecutions is each execution of the step in the runs keep passes, with
+// its run and job.
+func stepExecutions(step string, details []model.RunDetail, keep func(*model.WorkflowRun) bool) []runSample {
+	var executions []runSample
+	for i := range details {
+		d := &details[i]
+		if !keep(&d.Run) {
+			continue
+		}
+		for k := range d.Jobs {
+			j := &d.Jobs[k]
+			for n := range j.Steps {
+				if st := &j.Steps[n]; j.Conclusion != conclusionSkipped && st.Name == step && !st.StartedAt.IsZero() && st.Conclusion != conclusionSkipped {
+					executions = append(executions, runSample{took: st.Duration(), run: d.Run.ID, job: j.ID, created: d.Run.CreatedAt})
+				}
+			}
+		}
+	}
+	return executions
 }

@@ -168,6 +168,9 @@ func checkShow(ctx context.Context, svc *app.Service, opts *app.Options, name st
 	if len(wv.WhatIf) != 3 {
 		return fmt.Errorf("show %q has %d what-if rows, want 3", name, len(wv.WhatIf))
 	}
+	if wv.TypicalRun != nil && (len(wv.Links) == 0 || wv.Links[0].RunID != wv.TypicalRun.RunID) {
+		return fmt.Errorf("show %q links %+v, want the typical run %d first", name, wv.Links, wv.TypicalRun.RunID)
+	}
 	if wv.TypicalRun == nil || len(wv.TypicalRun.Jobs) == 0 {
 		fmt.Printf("Show %q: %d runs, %d weeks, no successful run to show a job of\n", wv.Workflow, wv.Meta.TotalRuns, len(wv.Weeks))
 		return nil

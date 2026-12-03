@@ -27,3 +27,8 @@ CI  .github/workflows/ci.yml, 105 runs from 2026-03-01 to 2026-03-11
   30%              9                      1.6
   50%             15                      1.6
   Runner hours scale with the cut. Waiting counts only the pull-request pushes whose last run it ran in, up to that run's lead over the next workflow to end.
+
+── Runs to look at ──
+  typical   16m  2026-03-04  https://github.com/example-org/example-repo/actions/runs/1001
+  slow      21m  2026-03-06  https://github.com/example-org/example-repo/actions/runs/1002/job/5002
+  slowest  1h4m  2026-03-09  https://github.com/example-org/example-repo/actions/runs/1003
