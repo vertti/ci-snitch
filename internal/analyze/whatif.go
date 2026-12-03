@@ -31,15 +31,9 @@ func whatIf(runnerHoursPerWeek float64, typicalIn map[int64]time.Duration, ranIn
 		if pw != nil && weeks > 0 {
 			var saved time.Duration
 			for _, push := range pw.pushes {
-				typical, ok := typicalIn[push.workflowID]
-				if !ok || (ranIn != nil && !ranIn(push.run)) {
-					continue
+				if typical, ok := typicalIn[push.workflowID]; ok {
+					saved += push.savedBy(time.Duration(cut*float64(typical)), ranIn)
 				}
-				s := time.Duration(cut * float64(typical))
-				if !push.alone {
-					s = min(s, push.lead)
-				}
-				saved += s
 			}
 			waiting := saved.Hours() / weeks
 			row.WaitingHoursPerWeek = &waiting
@@ -47,6 +41,29 @@ func whatIf(runnerHoursPerWeek float64, typicalIn map[int64]time.Duration, ranIn
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// savedBy is how much earlier the push would end if each run the subject ran
+// in, every run when ranIn is nil, ended by cut earlier: the workflow ends
+// with its latest run, and the push no earlier than the next workflow.
+func (p *lastPush) savedBy(cut time.Duration, ranIn func(run int64) bool) time.Duration {
+	var end, cutEnd time.Time
+	for _, r := range p.runs {
+		at := r.at
+		end = latest(end, at)
+		if ranIn == nil || ranIn(r.run) {
+			at = at.Add(-cut)
+		}
+		cutEnd = latest(cutEnd, at)
+	}
+	return end.Sub(latest(cutEnd, p.next))
+}
+
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // PushWaitOf measures pull-request pushes as a scan does: from the window's
