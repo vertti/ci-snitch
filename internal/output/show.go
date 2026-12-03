@@ -97,6 +97,7 @@ func writeWorkflowTable(w io.Writer, v *analyze.WorkflowView, p *palette) {
 	_, _ = fmt.Fprintf(w, "%s── Weekly ──%s\n", p.dim, p.reset)
 	p.writeRows(w, weekRows(v.Weeks))
 	p.writeWhatIf(w, v.WhatIf, v.WaitingUnavailable)
+	p.writeLinks(w, v.Links, v.Meta.Repo)
 }
 
 func writeWorkflowMD(w io.Writer, v *analyze.WorkflowView) {
@@ -117,6 +118,7 @@ func writeWorkflowMD(w io.Writer, v *analyze.WorkflowView) {
 	_, _ = fmt.Fprint(w, "## Weekly\n\n")
 	writeRowsMD(w, weekRows(v.Weeks))
 	writeWhatIfMD(w, v.WhatIf, v.WaitingUnavailable)
+	writeLinksMD(w, v.Links, v.Meta.Repo)
 }
 
 func writeJobTable(w io.Writer, v *analyze.JobView, p *palette) {
@@ -137,6 +139,7 @@ func writeJobTable(w io.Writer, v *analyze.JobView, p *palette) {
 	_, _ = fmt.Fprintf(w, "%s── Weekly ──%s\n", p.dim, p.reset)
 	p.writeRows(w, weekRows(v.Weeks))
 	p.writeWhatIf(w, v.WhatIf, v.WaitingUnavailable)
+	p.writeLinks(w, v.Links, v.Meta.Repo)
 }
 
 func writeJobMD(w io.Writer, v *analyze.JobView) {
@@ -157,6 +160,7 @@ func writeJobMD(w io.Writer, v *analyze.JobView) {
 	_, _ = fmt.Fprint(w, "## Weekly\n\n")
 	writeRowsMD(w, weekRows(v.Weeks))
 	writeWhatIfMD(w, v.WhatIf, v.WaitingUnavailable)
+	writeLinksMD(w, v.Links, v.Meta.Repo)
 }
 
 func writeStepTable(w io.Writer, v *analyze.StepView, p *palette) {
@@ -167,6 +171,7 @@ func writeStepTable(w io.Writer, v *analyze.StepView, p *palette) {
 	_, _ = fmt.Fprintf(w, "%s── Jobs it runs in, timed in successful runs ──%s\n", p.dim, p.reset)
 	p.writeRows(w, stepJobRows(v))
 	p.writeWhatIf(w, v.WhatIf, v.WaitingUnavailable)
+	p.writeLinks(w, v.Links, v.Meta.Repo)
 }
 
 func writeStepMD(w io.Writer, v *analyze.StepView) {
@@ -177,6 +182,7 @@ func writeStepMD(w io.Writer, v *analyze.StepView) {
 	_, _ = fmt.Fprint(w, "## Jobs it runs in\n\nTimed in successful runs.\n\n")
 	writeRowsMD(w, stepJobRows(v))
 	writeWhatIfMD(w, v.WhatIf, v.WaitingUnavailable)
+	writeLinksMD(w, v.Links, v.Meta.Repo)
 }
 
 func stepSubject(noun string, v *analyze.StepView) string {
@@ -236,6 +242,45 @@ func whatIfRows(rows []analyze.WhatIf) [][]string {
 		out = append(out, []string{fmt.Sprintf("%d%%", r.CutPct), fmtNumber(r.RunnerHoursPerWeek), waiting})
 	}
 	return out
+}
+
+func (p *palette) writeLinks(w io.Writer, links []analyze.RunLink, repo string) {
+	if len(links) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "\n%s── Runs to look at ──%s\n", p.dim, p.reset)
+	rows := make([][]string, 0, len(links))
+	for _, l := range links {
+		rows = append(rows, []string{l.Label, fmtDur(l.Took), l.CreatedAt.Format("2006-01-02"), runURL(repo, &l)})
+	}
+	widths := make([]int, 3)
+	for _, cells := range rows {
+		for i := range widths {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cells[i]))
+		}
+	}
+	for _, cells := range rows {
+		_, _ = fmt.Fprintf(w, "  %-*s  %*s  %s  %s\n", widths[0], cells[0], widths[1], cells[1], cells[2], cells[3])
+	}
+}
+
+func writeLinksMD(w io.Writer, links []analyze.RunLink, repo string) {
+	if len(links) == 0 {
+		return
+	}
+	_, _ = fmt.Fprint(w, "\n## Runs to look at\n\n")
+	for _, l := range links {
+		_, _ = fmt.Fprintf(w, "- [%s, %s](%s), %s\n", l.Label, fmtDur(l.Took), runURL(repo, &l), l.CreatedAt.Format("2006-01-02"))
+	}
+}
+
+// runURL is the page of a link's job, or of its run when it has no job.
+func runURL(repo string, l *analyze.RunLink) string {
+	url := fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, l.RunID)
+	if l.JobID != 0 {
+		url += fmt.Sprintf("/job/%d", l.JobID)
+	}
+	return url
 }
 
 // viewScope says what a view is, and which runs it was drawn from.

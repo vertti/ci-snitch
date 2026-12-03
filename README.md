@@ -87,6 +87,8 @@ A name that matches no workflow is looked for among the jobs and steps: a job's 
 
 Each view ends with what cutting its time by 15%, 30% and 50% would save per week: runner hours in proportion, and at most this much waiting on pull-request pushes. Waiting counts only the pushes whose last run to end it ran in, and each saves the cut of its typical time in that workflow (for a step, its longest typical time there), up to that run's lead over the next workflow to end; a push of one workflow has no lead to stop at. The saving assumes the cut time is on the path the push waits for, which a job running beside a longer one is not. When the default branch cannot be read, or a workflow is missing run details, waiting is shown as not known.
 
+Last come links to runs worth opening: the one that took the typical time, a slow one at the 95th percentile, and the slowest, all from successful runs. A job or step links to its job's page in the run.
+
 `show` takes the same flags as `analyze` except `--fail-on` and `--raw-output`, and prints `table`, `json` or `markdown`. It fetches what `analyze` fetches, every workflow with the runs before the window, because which workflow ends a push last depends on all of them.
 
 ## Output formats

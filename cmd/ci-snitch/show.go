@@ -32,7 +32,8 @@ one: a job's exact name, with or without matrix values, then a step's, then a pa
 a job's name in any case, then a part of a step's.
 
 Each view ends with what cutting its time by 15%, 30% and 50% would save per week in
-runner hours, and at most in waiting on the pull-request pushes its workflow ends last.
+runner hours, and at most in waiting on the pull-request pushes its workflow ends last,
+and with links to its typical, a slow and its slowest successful run.
 
 If no repository is specified, detects the GitHub remote from the current directory.`,
 		Args:         cobra.RangeArgs(1, 2),

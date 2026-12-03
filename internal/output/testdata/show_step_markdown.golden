@@ -23,3 +23,9 @@ Runner hours scale with the cut. Waiting counts only the pull-request pushes who
 | 15% | 4.5 | 1.2 |
 | 30% | 9 | 1.6 |
 | 50% | 15 | 1.6 |
+
+## Runs to look at
+
+- [typical, 16m](https://github.com/example-org/example-repo/actions/runs/1001), 2026-03-04
+- [slow, 21m](https://github.com/example-org/example-repo/actions/runs/1002/job/5002), 2026-03-06
+- [slowest, 1h4m](https://github.com/example-org/example-repo/actions/runs/1003), 2026-03-09

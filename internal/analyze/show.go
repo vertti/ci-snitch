@@ -28,6 +28,7 @@ type WorkflowView struct {
 	TypicalRun *Waterfall `json:"typical_run,omitempty"`
 	Weeks      []WeekRow  `json:"weeks"`
 	WhatIf     []WhatIf   `json:"what_if"`
+	Links      []RunLink  `json:"links"`
 	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
 	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
 	Meta               ResultMeta        `json:"meta"`
@@ -87,6 +88,11 @@ func BuildWorkflowView(wf model.Workflow, successful, all []model.RunDetail, sin
 		typicalIn[wf.ID] = time.Duration(v.TypicalRun.WallClock)
 	}
 	v.WhatIf = whatIf(runnerHours, typicalIn, nil, pw, weeksIn(since, until))
+	var samples []runSample
+	for _, d := range timedRuns(successful, since, until) {
+		samples = append(samples, runSample{took: d.Duration(), run: d.Run.ID, created: d.Run.CreatedAt})
+	}
+	v.Links = runLinks(samples)
 	return v
 }
 
@@ -113,9 +119,8 @@ func weekRow(workflowID int64, successful, all []model.RunDetail, start, end tim
 	return row
 }
 
-// typicalRun is the successful run with the median wall-clock, the later of
-// the two middle ones when their number is even.
-func typicalRun(successful []model.RunDetail, since, until time.Time) *Waterfall {
+// timedRuns is the successful runs of the window that can be timed in full.
+func timedRuns(successful []model.RunDetail, since, until time.Time) []*model.RunDetail {
 	var runs []*model.RunDetail
 	for i := range successful {
 		d := &successful[i]
@@ -124,6 +129,13 @@ func typicalRun(successful []model.RunDetail, since, until time.Time) *Waterfall
 			runs = append(runs, d)
 		}
 	}
+	return runs
+}
+
+// typicalRun is the successful run with the median wall-clock, the later of
+// the two middle ones when their number is even.
+func typicalRun(successful []model.RunDetail, since, until time.Time) *Waterfall {
+	runs := timedRuns(successful, since, until)
 	if len(runs) == 0 {
 		return nil
 	}
@@ -158,6 +170,7 @@ type JobView struct {
 	Steps  []StepRow  `json:"steps"`
 	Weeks  []WeekRow  `json:"weeks"`
 	WhatIf []WhatIf   `json:"what_if"`
+	Links  []RunLink  `json:"links"`
 	// WaitingUnavailable says why WhatIf has no waiting, when it has none.
 	WaitingUnavailable string            `json:"waiting_unavailable,omitempty"`
 	Meta               ResultMeta        `json:"meta"`
@@ -284,6 +297,7 @@ func BuildJobView(wf model.Workflow, job string, successful, all []model.RunDeta
 	}
 	v.WhatIf = whatIf(window.RunnerHours/weeks, map[int64]time.Duration{wf.ID: time.Duration(window.Typical)},
 		func(run int64) bool { return ran[run] }, pw, weeks)
+	v.Links = runLinks(jobSamples(job, successful, since, until, wf.ID))
 	return v
 }
 
@@ -351,6 +365,36 @@ func span(jobs []*model.Job) (time.Duration, bool) {
 		}
 	}
 	return max(0, end.Sub(start)), !start.IsZero()
+}
+
+// jobSamples is the job's span in each successful run, with the shard that
+// ended last.
+func jobSamples(job string, successful []model.RunDetail, since, until time.Time, workflowID int64) []runSample {
+	var samples []runSample
+	for i := range successful {
+		d := &successful[i]
+		if d.Run.WorkflowID != workflowID || d.Run.Conclusion != conclusionSuccess || d.Run.CreatedAt.Before(since) || !d.Run.CreatedAt.Before(until) {
+			continue
+		}
+		var jobs []*model.Job
+		for k := range d.Jobs {
+			if j := &d.Jobs[k]; started(j) && JobBase(j.Name) == job {
+				jobs = append(jobs, j)
+			}
+		}
+		took, ok := span(jobs)
+		if !ok {
+			continue
+		}
+		var lastJob *model.Job
+		for _, j := range jobs {
+			if timed(j) && (lastJob == nil || j.CompletedAt.After(lastJob.CompletedAt)) {
+				lastJob = j
+			}
+		}
+		samples = append(samples, runSample{took: took, run: d.Run.ID, job: lastJob.ID, created: d.Run.CreatedAt})
+	}
+	return samples
 }
 
 func jobWeekRow(job string, successful, all []model.RunDetail, start, end time.Time, workflowID int64) WeekRow {
